@@ -1,14 +1,20 @@
-mod lexer;mod parser;mod common;
+mod common;
 pub mod graphicslang;
+mod lexer;
+mod parser;
+mod reader;
+mod layoutparser;
 
-use std::fs;
-use macroquad::prelude::*;
-use crate::common::{CompilerConfig};
+
+use crate::common::CompilerConfig;
 use crate::graphicslang::{GraphicDrawer, GraphicParser};
 use crate::lexer::Lexer;
+use macroquad::prelude::*;
+use std::fs;
+use crate::layoutparser::LayoutParser;
 
 #[macroquad::main("Sketch")]
-async fn main(){
+async fn main() {
     let file = fs::read_to_string("source/code/test.java");
     let config = CompilerConfig::default();
     let mut lexer: Lexer = Lexer::new(&config);
@@ -29,17 +35,23 @@ async fn main(){
         75.0,
         100.0,
         100.0,
-        Color::from_rgba(0,0,255, 255),
-        Color::from_rgba(255,0,255, 255),
-        25.0,
-        0.0
+        Color::from_rgba(255, 0, 255, 255),
+        Color::from_rgba(0, 255, 255, 255),
+        5.0,
+        5.0,
     );
     println!("{:?}", gparser.output);
     set_default_font(load_ttf_font("source/gui/fonts/roboto.ttf").await.unwrap());
+
+    let mut a = LayoutParser::new();
+    let file = fs::read_to_string("source/gui/main.xml");
+    a.parse_layout(&*file.unwrap_or(String::new()));
+    println!("{:?}", a.output);
     loop {
         clear_background(BLACK);
-        gdrawer.draw_element(gparser.output, std_atr);
-        next_frame().await;
 
+        layoutparser::draw(a.output);
+
+        next_frame().await;
     }
 }

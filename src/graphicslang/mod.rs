@@ -5,11 +5,10 @@ use macroquad::shapes::draw_rectangle;
 use std::iter::Iterator;
 use std::process::exit;
 
+pub type DrawELement = [u8; 152];
+const ELEMENT: DrawELement = [0u8; 152];
 
-type Element = [u8; 152];
-const ELEMENT: Element = [0u8; 152];
-
-type Attributes = [f32; ME_VALUES.len()+6];
+type Attributes = [f32; ME_VALUES.len() + 6];
 
 const FUNCTIONS: [&str; 18] = [
     "f",
@@ -35,12 +34,12 @@ const FUNCTIONS: [&str; 18] = [
 const ME_VALUES: [(&str, usize); 8] = [
     ("me::x", 0),
     ("me::y", 1),
-    ("me::width",2),
-    ("me::height",3),
-    ("me::color",7),
-    ("me::border_color",11),
-    ("me::border_radius",12),
-    ("me::border_thickness",13),
+    ("me::width", 2),
+    ("me::height", 3),
+    ("me::color", 7),
+    ("me::border_color", 11),
+    ("me::border_radius", 12),
+    ("me::border_thickness", 13),
 ];
 
 const INT: u8 = 1;
@@ -51,12 +50,11 @@ const RESULT: u8 = 4;
 
 const VALID_NUMBER_CHARS: [char; 11] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '-'];
 pub struct GraphicParser {
-    pub output: Element,
+    pub output: DrawELement,
     pub index: usize,
 }
 
 impl GraphicParser {
-
     pub fn new() -> Self {
         GraphicParser {
             output: ELEMENT,
@@ -103,7 +101,7 @@ impl GraphicParser {
     }
 
     pub fn add_byte(&mut self, byte: u8) {
-        if self.index >= self.output.len() - if byte == 0 {0} else {1} {
+        if self.index >= self.output.len() - if byte == 0 { 0 } else { 1 } {
             println!("{}", "file is too big".red());
             exit(65);
         }
@@ -123,7 +121,11 @@ impl GraphicParser {
         for i in 0..input.len() {
             let char = &input.chars().nth(i).unwrap();
             let mut test = &input[start..i].trim();
-            let test2 = if test.len() > 1 {&test[1..test.len()]} else {test};
+            let test2 = if test.len() > 1 {
+                &test[1..test.len()]
+            } else {
+                test
+            };
             match char {
                 &'(' => {
                     debug_argument_amount = 0;
@@ -139,10 +141,9 @@ impl GraphicParser {
                     continue;
                 }
 
-
                 &',' | &')' | '|' => {
-                    if *test == ""{
-                        if char == &')'{
+                    if *test == "" {
+                        if char == &')' {
                             self.add_byte(0);
                         }
                         start = i + 1;
@@ -151,12 +152,20 @@ impl GraphicParser {
 
                     let mut typ: u8 = VAR;
                     let mut value: u16 = 0;
-                    if ME_VALUES.iter().any(|(a,_)| a == test) {
+                    if ME_VALUES.iter().any(|(a, _)| a == test) {
                         typ = VAR;
-                        ME_VALUES.iter().for_each(|(a,b)| {if a == test{value = *b as u16 }})
-                    } else if ME_VALUES.iter().any(|(a,_)| **a == *test2) {
+                        ME_VALUES.iter().for_each(|(a, b)| {
+                            if a == test {
+                                value = *b as u16
+                            }
+                        })
+                    } else if ME_VALUES.iter().any(|(a, _)| **a == *test2) {
                         typ = INT;
-                        ME_VALUES.iter().for_each(|(a,b)| {if *a == test2{value = *b as u16 }})
+                        ME_VALUES.iter().for_each(|(a, b)| {
+                            if *a == test2 {
+                                value = *b as u16
+                            }
+                        })
                     } else if Self::valid_number(&test) {
                         let mut number = Self::parse_number(&test);
                         let negative = number < 0;
@@ -177,12 +186,13 @@ impl GraphicParser {
                             value = (variables.iter().position(|a| a == test).unwrap() as u16) + 32;
                         } else if test.starts_with('&') {
                             typ = INT;
-                            if let Some(a) = variables.iter().position(|a| **a == *test2){
+                            if let Some(a) = variables.iter().position(|a| **a == *test2) {
                                 value = (a as u16) + 32;
                             }
                         } else {
-                            if *test != "_"
-                            { variables[var_index] = test; }
+                            if *test != "_" {
+                                variables[var_index] = test;
+                            }
                             value = (var_index as u16) + 32;
                             var_index += 1;
                         }
@@ -210,7 +220,7 @@ impl GraphicParser {
                         let second = value as u8;
                         self.add_byte(0); // end of previous statement
                         self.add_byte(2); // save function
-                        self.add_byte(first);  // value part 1
+                        self.add_byte(first); // value part 1
                         self.add_byte(second); // value part 2
                         self.add_byte(0); // end of save function
                         self.add_byte(1); //start of load function
@@ -260,7 +270,7 @@ impl GraphicDrawer {
         )
     }
 
-    pub fn draw_element(&mut self, item: Element, values: Attributes) {
+    pub fn draw_element(&mut self, item: DrawELement, values: Attributes) {
         let mut function: u8 = 255; //none
         let mut start = false;
         let mut i = 0;
@@ -338,29 +348,29 @@ impl GraphicDrawer {
                             Self::color_from(self, self.arguments[4]),
                         );
                     }
-                    11 => {
-                        result = self.arguments[0] / 2.
-                    }
+                    11 => result = self.arguments[0] / 2.,
                     12 => {
                         let loc = self.arguments[0] as usize;
                         self.floats[loc] = self.floats[loc] * 2.
                     }
                     13 => {
-                        if !started_over{
+                        if !started_over {
                             i = start_over_point;
                             started_over = true;
                             continue;
                         }
                     }
                     14 => {
-                        self.floats[self.arguments[0] as usize] = self.floats[self.arguments[1] as usize];
-                        self.floats[self.arguments[0] as usize - 1] = self.floats[self.arguments[1] as usize - 1];
-                        self.floats[self.arguments[0] as usize - 2] = self.floats[self.arguments[1] as usize - 2];
-                        self.floats[self.arguments[0] as usize - 3] = self.floats[self.arguments[1] as usize - 3];
+                        self.floats[self.arguments[0] as usize] =
+                            self.floats[self.arguments[1] as usize];
+                        self.floats[self.arguments[0] as usize - 1] =
+                            self.floats[self.arguments[1] as usize - 1];
+                        self.floats[self.arguments[0] as usize - 2] =
+                            self.floats[self.arguments[1] as usize - 2];
+                        self.floats[self.arguments[0] as usize - 3] =
+                            self.floats[self.arguments[1] as usize - 3];
                     }
-                    15 => {
-                        start_over_point = i
-                    }
+                    15 => start_over_point = i,
                     16 => {
                         let color = Self::color_from(self, self.arguments[4]);
 
@@ -368,19 +378,18 @@ impl GraphicDrawer {
                             self.arguments[0],
                             self.arguments[1],
                             self.arguments[3],
-                            color
+                            color,
                         );
                         draw_circle(
                             self.arguments[0],
                             self.arguments[2],
                             self.arguments[3],
-                            color
+                            color,
                         );
                     }
                     17 => {
                         let loc = self.arguments[0] as usize;
                         self.floats[loc] = self.floats[loc] - self.arguments[1];
-
                     }
                     18 => {
                         let loc = self.arguments[0] as usize;
@@ -401,7 +410,6 @@ impl GraphicDrawer {
                 if typ != SMALL_INT {
                     i += 1;
                     let second = item[i] as u16;
-
 
                     let value = ((first << 8) | second) & 0b0001111111111111;
 
@@ -428,12 +436,21 @@ impl GraphicDrawer {
             i += 1;
         }
     }
-    pub fn attributes(x:f32, y:f32, width:f32, height:f32, color: Color, border_color: Color, border_radius:f32, border_thickness:f32) -> Attributes {
+    pub fn attributes(
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        color: Color,
+        border_color: Color,
+        border_radius: f32,
+        border_thickness: f32,
+    ) -> Attributes {
         [
-            x, //x
-            y, //y
-            width, //w
-            height, //h
+            x,              //x
+            y,              //y
+            width,          //w
+            height,         //h
             color.r * 256., //color
             color.g * 256.,
             color.b * 256.,
@@ -442,7 +459,7 @@ impl GraphicDrawer {
             border_color.g * 256.,
             border_color.b * 256.,
             border_color.a * 256.,
-            border_radius, //border radius
+            border_radius,    //border radius
             border_thickness, //border thickness
         ]
     }

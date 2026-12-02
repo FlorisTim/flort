@@ -1,7 +1,21 @@
 <attributes>
-    <main-title-screen>
-        display: flex;
-        align-horizontal: center;
-        align-vertical: center;
-    </main-title-screen>
+    <parent
+            placement="lr"
+            spacing="basic"
+            align-horizontal="center"
+            align-vertical="center"
+            width="100+80"
+            height="+60"
+            margin="50"
+    />
+    <item
+            width="0+20"
+            height="0+20"
+            color="#FF00FF"
+            border-color="#00FFFF"
+            border-radius="25"
+            border-thickness="5"
+            margin="100"
+    />
 </attributes>
+

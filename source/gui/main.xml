@@ -1,5 +1,8 @@
-<screen attributes="attributes/basic.xml">
-    <sub pseudo="main-title-screen">
-        <button id="start"/>
-    </sub>
+<screen attributes="source/gui/attributes/basic.xml">
+    <parent>
+        <item/>
+        <item/>
+        <item/>
+        <item/>
+    </parent>
 </screen>
