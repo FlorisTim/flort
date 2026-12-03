@@ -1,16 +1,27 @@
 add_save(&me::width, me::border_thickness)
 add_save(&me::height)
 
+half(me::border_thickness) -> (bt)
+
+half(me::width) -> (hw)
+half(me::height) -> (hh)
+
+add(me::x, hw) -> (me::x)
+add(me::y, hh) -> (me::y)
+
+sub_save(&me::x, bt)
+sub_save(&me::y, bt)
+
 from_here()
 
 sub(me::width, me::border_radius) -> (w)
 sub(me::height, me::border_radius) -> (h)
 
-rectangle(me::x, me::y, w, me::height, &me::border_color)
-rectangle(me::x, me::y, me::width, h)
-
 half(w) -> (hw)
 half(h) -> (hh)
+
+rectangle(me::x, me::y, w, me::height, &me::border_color)
+rectangle(me::x, me::y, me::width, h)
 
 sub(me::x, hw) -> (lx)
 add(me::x, hw) -> (rx)

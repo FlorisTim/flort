@@ -11,7 +11,8 @@ use crate::graphicslang::{GraphicDrawer, GraphicParser};
 use crate::lexer::Lexer;
 use macroquad::prelude::*;
 use std::fs;
-use crate::layoutparser::LayoutParser;
+use macroquad::miniquad::gl::glDeleteBuffers;
+use crate::layoutparser::{draw, LayoutParser};
 
 #[macroquad::main("Sketch")]
 async fn main() {
@@ -50,7 +51,7 @@ async fn main() {
     loop {
         clear_background(BLACK);
 
-        layoutparser::draw(a.output);
+        layoutparser::draw(a.output, &mut gdrawer, &gparser.output);
 
         next_frame().await;
     }

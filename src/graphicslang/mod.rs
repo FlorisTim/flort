@@ -5,8 +5,8 @@ use macroquad::shapes::draw_rectangle;
 use std::iter::Iterator;
 use std::process::exit;
 
-pub type DrawELement = [u8; 152];
-const ELEMENT: DrawELement = [0u8; 152];
+pub type DrawELement = [u8; 256];
+const ELEMENT: DrawELement = [0u8; 256];
 
 type Attributes = [f32; ME_VALUES.len() + 6];
 

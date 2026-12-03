@@ -1,48 +1,69 @@
-use colored::Colorize;
-use macroquad::color::WHITE;
-use macroquad::input::KeyCode::R;
-use macroquad::shapes::draw_rectangle;
+use std::collections::HashMap;
+use macroquad::color::{Color};
 use macroquad::window::{screen_height, screen_width};
-use roxmltree::{Document, Node};
+use roxmltree::{Document, Node, NodeId};
 use std::fs;
-use std::thread::yield_now;
+use std::ptr::eq;
+use macroquad::miniquad::gl::glUniformMatrix2fv;
+use crate::graphicslang::{DrawELement, GraphicDrawer};
 
+//NOTE: this is ALWAYS between 0 and 255, I'm using an Percent to represent more than 256 states,
+//this will never be encoded as an Percent
+type Percent = u16;
+type Pixel = i16;
+type Size = (Pixel, Percent);
 pub type LayoutElement = [u8; 2048];
 
+trait AddSize{
+    fn add(self, element: Self) -> Self;
+    fn sub(self, element: Self) -> Self;
+}
+
+impl AddSize for Size {
+    fn add(self, element: Self) -> Self {
+        (self.0 + element.0, self.1 + element.1)
+    }
+    fn sub(self, element: Self) -> Self {
+        (self.0 - element.0, self.1 - element.1)
+    }
+}
 struct Window {
-    end_x_percent: u8,
-    end_y_percent: u8,
-    end_x_pixel: i16,
-    end_y_pixel: i16,
-    x_percent: u8,
-    y_percent: u8,
-    x_pixel: i16,
-    y_pixel: i16,
+    end_x_percent: Percent,
+    end_y_percent: Percent,
+    end_x_pixel: Pixel,
+    end_y_pixel: Pixel,
+    x_percent: Percent,
+    y_percent: Percent,
+    x_pixel: Pixel,
+    y_pixel: Pixel,
+    margin: (Pixel, Percent),
 }
 
 impl Window {
-    pub fn simple(x: (i16, u8), y: (i16, u8), width: (i16, u8), height: (i16, u8)) -> Self {
+    pub fn simple(x: (Pixel, Percent), y: (Pixel, Percent), width: (Pixel, Percent), height: (Pixel, Percent), margin: (Pixel, Percent)) -> Self {
         Self::new(
-            x.1 + width.1,
-            y.1 + height.1,
+            x.1.checked_add(width.1).unwrap_or(x.1),
+            y.1.checked_add(height.1).unwrap_or(y.1),
             x.0 + width.0,
             y.0 + height.0,
             x.1,
             y.1,
             x.0,
             y.0,
+            margin
         )
     }
 
     pub fn new(
-        end_x_percent: u8,
-        end_y_percent: u8,
-        end_x_pixel: i16,
-        end_y_pixel: i16,
-        x_percent: u8,
-        y_percent: u8,
-        x_pixel: i16,
-        y_pixel: i16,
+        end_x_percent: Percent,
+        end_y_percent: Percent,
+        end_x_pixel: Pixel,
+        end_y_pixel: Pixel,
+        x_percent: Percent,
+        y_percent: Percent,
+        x_pixel: Pixel,
+        y_pixel: Pixel,
+        margin: (Pixel, Percent)
     ) -> Window {
         Window {
             end_x_percent,
@@ -53,17 +74,18 @@ impl Window {
             y_percent,
             x_pixel,
             y_pixel,
+            margin,
         }
     }
 
-    pub fn width(&self) -> (i16, u8) {
+    pub fn width(&self) -> (Pixel, Percent) {
         (
             self.end_x_pixel - self.x_pixel,
             self.end_x_percent - self.x_percent,
         )
     }
 
-    pub fn height(&self) -> (i16, u8) {
+    pub fn height(&self) -> (Pixel, Percent) {
         (
             self.end_y_pixel - self.y_pixel,
             self.end_y_percent - self.y_percent,
@@ -80,6 +102,7 @@ impl Window {
             self.y_percent,
             self.x_pixel,
             self.y_pixel,
+            self.margin,
         )
     }
 }
@@ -93,6 +116,7 @@ const NULL_WINDOW: Window = Window {
     y_percent: 0,
     x_pixel: 0,
     y_pixel: 0,
+    margin: (0,0)
 };
 
 const ROOT_WINDOW: Window = Window {
@@ -104,6 +128,7 @@ const ROOT_WINDOW: Window = Window {
     y_percent: 0,
     x_pixel: 0,
     y_pixel: 0,
+    margin: (0,0)
 };
 
 pub struct LayoutParser {
@@ -130,23 +155,18 @@ impl LayoutParser {
             let ex = last.end_x_percent;
             let ey = last.end_y_percent;
 
-            let width = last.end_x_pixel - last.x_pixel;
-            let height = last.end_y_pixel - last.y_pixel;
-
-            let cw = Self::byte_mul(width, x);
-            let ch = Self::byte_mul(height, y);
-
             window.end_x_percent = Self::byte_lerp(x, ex, window.end_x_percent);
             window.end_y_percent = Self::byte_lerp(y, ey, window.end_y_percent);
             window.x_percent = Self::byte_lerp(x, ex, window.x_percent);
             window.y_percent = Self::byte_lerp(y, ey, window.y_percent);
 
-            window.end_x_pixel += last.x_pixel + cw;
-            window.end_y_pixel += last.y_pixel + ch;
+            window.end_x_pixel += last.x_pixel;
+            window.end_y_pixel += last.y_pixel;
 
-            window.x_pixel += last.x_pixel + cw;
-            window.y_pixel += last.y_pixel + ch;
+            window.x_pixel += last.x_pixel;
+            window.y_pixel += last.y_pixel;
         }
+
         self.windows.push(window.clone());
         window
     }
@@ -167,10 +187,10 @@ impl LayoutParser {
 
     fn add_window(&mut self, window: &Window) {
         self.output[0] += 1;
-        self.add_byte(window.x_percent);
-        self.add_byte(window.y_percent);
-        self.add_byte(window.end_x_percent);
-        self.add_byte(window.end_y_percent);
+        self.add_byte(window.x_percent.clamp(0,255) as u8);
+        self.add_byte(window.y_percent.clamp(0,255) as u8);
+        self.add_byte(window.end_x_percent.clamp(0,255) as u8);
+        self.add_byte(window.end_y_percent.clamp(0,255) as u8);
 
         self.add_byte(window.x_pixel as u8);
         self.add_byte((window.x_pixel >> 8) as u8);
@@ -185,20 +205,13 @@ impl LayoutParser {
         self.add_byte((window.end_y_pixel >> 8) as u8);
     }
 
-    fn byte_mul(a: i16, b: u8) -> i16 {
-        (a as f32 * (b as f32 / 255.0)) as i16
-    }
 
-    fn byte_flip(a: u8) -> u8{
-        255 - a
-    }
-
-    fn byte_lerp(a: u8, b: u8, t: u8) -> u8 {
+    fn byte_lerp(a: Percent, b: Percent, t: Percent) -> Percent {
         let a = a as f32 / 255.;
         let b = b as f32 / 255.;
         let c = t as f32 / 255.;
 
-        (Self::lerp(a, b, c) * 255.) as u8
+        (Self::lerp(a, b, c) * 255.) as Percent
     }
 
     fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -215,25 +228,25 @@ impl LayoutParser {
         self.nested_loop(doc.root_element());
     }
 
-    fn of_divisor_get(div: usize, part: i16) -> u8 {
+    fn of_divisor_get(div: usize, part: Pixel) -> u8 {
         if div == 0 {
             return 0;
         }
-        ((255 / div) * part as usize) as u8
+        ((256 / div) * part as usize) as u8
     }
 
     pub fn nested_loop(&mut self, node: Node) {
-        let mut index: i16 = 0;
+        let mut index: Pixel = 0;
 
         let children: Vec<Node> = node.children().filter(|node| node.is_element()).collect();
 
         let child_count = children.len();
 
         let mut w_applied: Window = NULL_WINDOW;
+        let mut w_unapplied: Window = NULL_WINDOW;
         for child in children {
-            //todo: make this be applied based on CSS (make a new method for it too to generate a Window instance ofcourse)
-            //let w = Window::new(x.checked_add((100 / child_count) as u8).unwrap_or(x), 235, 0, 0, x.checked_sub((100 / child_count) as u8).unwrap_or(x), 20, 0, 0);
-            let w = self.process_style(&w_applied, child_count, index, &child);
+            let w = self.process_style(&w_applied, &w_unapplied, child_count, index,  &child);
+            w_unapplied = w.clone();
             w_applied = self.push_window(w);
 
             self.add_window(&w_applied);
@@ -246,7 +259,7 @@ impl LayoutParser {
         }
     }
 
-    fn attributes_of(node: &Node, as_n: Option<&Node>) -> Attributes {
+    fn attributes_of(&self, node: &Node, as_n: Option<&Node>) -> Attributes {
         if let Some(path) = node.attribute("attributes") {
             if let Ok(file) = fs::read_to_string(path) {
                 if let Ok(document) = Document::parse(&file) {
@@ -258,56 +271,62 @@ impl LayoutParser {
             }
         } else if let Some(parent) = &node.parent() {
             if let Some(_) = as_n {
-                return Self::attributes_of(parent, as_n);
+                return self.attributes_of(parent, as_n);
             }
-            return Self::attributes_of(parent, Some(node));
+            return self.attributes_of(parent, Some(node));
         }
         Attributes::default()
     }
 
-    fn add_size(a: (i16, u8), b: (i16, u8)) -> (i16, u8){
-        (
-            a.0 + b.0,
-            a.1 + b.1,
-            )
-    }
-
     fn process_style(
-        &self,
+        &mut self,
         last_window: &Window,
+        last_unapplied_window: &Window,
         child_count: usize,
-        index: i16,
+        index: Pixel,
         node: &Node,
     ) -> Window {
-        let attributes = Self::attributes_of(node, None);
-        //let parent_attributes = Self::attributes_of(&node.parent().unwrap_or(*node));
+        let mut attributes = self.attributes_of(node, None);
+        let direction = attributes.placement == Attributes::HORIZONTAL;
+        let mut parent_attributes = self.attributes_of(&node.parent().unwrap_or(node.document().root_element()), None);
+        let parent_window = self.windows.last().unwrap_or(&ROOT_WINDOW);
+        parent_attributes.width = parent_window.width();
+        parent_attributes.height = parent_window.height();
+        let mut position = attributes.margin;
+        let mut second_position = attributes.margin;
 
-        let equal = Self::of_divisor_get(child_count, index);
-        let last_x = (last_window.x_pixel + last_window.width().0, last_window.x_percent + last_window.width().1);
-        let last_y = (last_window.y_pixel + last_window.height().0, last_window.y_percent + last_window.height().1);
 
-        let mut out_x = last_x;
-        let mut out_y = last_y;
+        //TODO MAKE IT WOOOOOOOOOOOOOOOORK
 
-        println!("COMPILE MARGIN: {:?}", attributes.margin);
-        out_x = Self::add_size(out_x, attributes.margin);
 
-        Window::simple(out_x, (0,0), attributes.width, attributes.height)
+        if !direction {
+            let temp = attributes.height;
+            attributes.height = attributes.width;
+            attributes.width = temp;
+            let temp = position;
+            position = second_position;
+            position = temp;
+        }
+        let out = Window::simple(position, second_position, attributes.width, attributes.height, attributes.margin);
+        out
     }
 }
 
+#[derive(Debug)]
 struct Attributes {
-    align_horizontal: u8,
-    align_vertical: u8,
+    auto_width: bool,
+    auto_height: bool,
+    align: u8,
     placement: u8,
-    margin: (i16, u8),
+    margin: (Pixel, Percent),
     spacing: u8,
-    width: (i16, u8),
-    height: (i16, u8),
+    width: (Pixel, Percent),
+    height: (Pixel, Percent),
     color: [u8; 4],
     border_color: [u8; 4],
-    border_radius: i16,
-    border_width: i16,
+    border_radius: Pixel,
+    border_width: Pixel,
+    overflow: i16
 }
 
 const NONE: &str = "";
@@ -316,7 +335,29 @@ const CHARS: [char; 16] = [
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
 ];
 
+
+
+
 impl Attributes {
+
+    pub fn clone(&self) -> Self{
+        Self{
+            auto_width: self.auto_width,
+            auto_height: self.auto_height,
+            align: self.align,
+            placement: self.placement,
+            margin: self.margin,
+            spacing: self.spacing,
+            width: self.width,
+            height: self.height,
+            color: self.color,
+            border_color: self.border_color,
+            border_radius: self.border_radius,
+            border_width: self.border_width,
+            overflow: self.overflow,
+        }
+    }
+
     fn hex_to_byte(str: &str) -> u8 {
         let str = &*str.to_uppercase();
 
@@ -333,6 +374,11 @@ impl Attributes {
         r + if str.len() == 1 { r/16 } else { 0 }
     }
 
+    pub const AUTO: u8 = 0;
+    pub const BETWEEN: u8 = 1;
+    pub const AROUND: u8 = 2;
+    pub const SIMPLE: u8 = 3;
+
     fn p_spacing(str: &str) -> u8 {
         match str {
             "auto" => 0,
@@ -343,9 +389,9 @@ impl Attributes {
         }
     }
 
-    fn p_size(str: &str) -> (i16, u8){
-        let mut pixel: i16 = 0;
-        let mut percent: u8 = 0;
+    fn p_size(str: &str) -> (Pixel, Percent){
+        let mut pixel = 0;
+        let mut percent = 0;
 
         let mut test = str;
         let mut pixel_test = "0";
@@ -355,9 +401,7 @@ impl Attributes {
             let split = str.split_at(str.find("+").unwrap());
 
             test = split.0;
-            pixel_test = &split.1.trim_start_matches("+");
-            println!("({},{})",split.0,pixel_test);
-        }
+            pixel_test = &split.1.trim_start_matches("+"); }
         if str.contains("-"){
             pixel_neg = true;
             let split = str.split_at(str.find("-").unwrap());
@@ -365,13 +409,17 @@ impl Attributes {
             pixel_test = &split.1.trim_start_matches("-");
         }
 
-        percent = Self::p_number(test) as u8;
+        percent = (Self::p_number(test) as f32 * 2.55) as Percent;
         pixel = Self::p_number(pixel_test) * if pixel_neg { -1 } else { 1 };
 
         (pixel, percent)
     }
 
-    fn p_number(mut str: &str) -> i16 {
+    fn p_number(str: &str) -> Pixel {
+        let mut str = str.trim();
+        if str == "auto" || str == "null"{
+            return 256;
+        }
         let mut negative = false;
         if let Some(f) = str.chars().nth(0){
             if f == '-' {
@@ -386,12 +434,12 @@ impl Attributes {
             println!("empty string {str}");
             return 0;
         }
-        let str = str.trim();
-        let mut r: i16 = 0;
-        let mut p: u16 = 10u16.pow(str.len() as u32 - 1);
+
+        let mut r: Pixel = 0;
+        let mut p: Percent = 10u16.pow(str.len() as u32 - 1);
         for c in str.chars() {
             if let Some(v) = CHARS.iter().position(|pc| *pc == c) {
-                r += (v as u16 * p) as i16;
+                r += (v as Percent * p) as Pixel;
             }
             p /= 10;
         }
@@ -415,15 +463,20 @@ impl Attributes {
         out
     }
 
+    pub const HORIZONTAL: u8 = 0;
+    pub const VERTICAL: u8 = 1;
+
     fn p_placement(str: &str) -> u8 {
         match str {
-            "lr" => 0,
-            "rl" => 1,
-            "du" => 2,
-            "ud" => 3,
+            "horizontal" => 0,
+            "vertical" => 1,
             _ => 0,
         }
     }
+
+    pub const CENTER: u8 = 0;
+    pub const START: u8 = 1;
+    pub const END: u8 = 2;
 
     fn p_align(str: &str) -> u8 {
         match str {
@@ -462,8 +515,7 @@ impl Attributes {
         println!("ignore default!");
         let node = a.first().unwrap();
 
-        out.align_horizontal = Self::try_get(node, "align-horizontal", |a| Self::p_align(a));
-        out.align_vertical = Self::try_get(node, "align-vertical", |a| Self::p_align(a));
+        out.align = Self::try_get(node, "align", |a| Self::p_align(a));
 
         out.placement = Self::try_get(node, "placement", |a| Self::p_placement(a));
 
@@ -471,12 +523,18 @@ impl Attributes {
 
         out.width = Self::try_get(node, "width", |a| Self::p_size(a));
         out.height = Self::try_get(node, "height", |a| Self::p_size(a));
+        out.auto_width = out.width.1 > 255;
+        out.auto_height = out.height.1 > 255;
+        out.width.1 = out.width.1.clamp(0,255);
+        out.height.1 = out.height.1.clamp(0,255);
 
         out.color = Self::try_get(node, "color", |a| Self::p_color(a));
         out.border_color = Self::try_get(node, "border-color", |a| Self::p_color(a));
 
         out.border_radius = Self::try_get(node, "border-radius", |a| Self::p_number(a));
         out.border_width = Self::try_get(node, "border-thickness", |a| Self::p_number(a));
+
+        out.overflow = Self::try_get(node, "overflow", |a| Self::p_number(a));
 
         out.margin = Self::try_get(node, "margin", |a| Self::p_size(a));
 
@@ -486,8 +544,9 @@ impl Attributes {
     pub fn default() -> Attributes {
         println!("default called!");
         Attributes {
-            align_horizontal: Self::p_align(NONE),
-            align_vertical: Self::p_align(NONE),
+            auto_width: false,
+            auto_height: false,
+            align: Self::p_align(NONE),
             placement: Self::p_placement(NONE),
             spacing: Self::p_spacing(NONE),
             width: (25, 0),
@@ -497,15 +556,26 @@ impl Attributes {
             border_width: 5,
             border_radius: 5,
             margin: (0,0),
+            overflow: 0
         }
     }
 }
 
 fn calc_objective(bytes: &[u8], percent: usize, offset: usize, screen_value: f32) -> f32 {
-    (((bytes[percent] as f32 / 255.) * screen_value) as i16
-        + ((bytes[offset] as i16 + (bytes[offset + 1] as i16) << 8) / 255)) as f32
+    (((bytes[percent] as f32 / 255.) * screen_value) as Pixel
+        + i16::from_le_bytes([bytes[offset], bytes[offset+1]])) as f32
 }
-pub fn draw(el: LayoutElement) {
+pub fn draw(el: LayoutElement, drawer: &mut GraphicDrawer, default: &DrawELement) {
+    let std_atr = GraphicDrawer::attributes(
+        200.0,
+        75.0,
+        100.0,
+        100.0,
+        Color::from_rgba(255, 0, 255, 255),
+        Color::from_rgba(0, 255, 255, 255),
+        5.0,
+        5.0,
+    );
     for i in 0..el[0] {
         let i = (i as usize * 12) + 513;
         let bytes = &el[i..i + 12];
@@ -514,6 +584,19 @@ pub fn draw(el: LayoutElement) {
         let w = calc_objective(bytes, 2, 8, screen_width()) - x;
         let y = calc_objective(bytes, 1, 6, screen_height());
         let h = calc_objective(bytes, 3, 10, screen_height()) - y;
-        draw_rectangle(x, y, w, h, WHITE.with_alpha(0.5));
+        let std_atr = GraphicDrawer::attributes(
+            x,
+            y,
+            w,
+            h,
+            Color::from_rgba(255, 0, 255, 255),
+            Color::from_rgba(0, 255, 255, 255),
+            10.0,
+            4.0,
+        );
+
+        if w > 10.0 && h > 10.0 {
+            drawer.draw_element(*default, std_atr);
+        }
     }
 }

@@ -1,21 +1,17 @@
 <attributes>
-    <parent
-            placement="lr"
-            spacing="basic"
-            align-horizontal="center"
-            align-vertical="center"
-            width="100+80"
-            height="+60"
-            margin="50"
+    <screen
+            placement="horizontal"
     />
     <item
-            width="0+20"
-            height="0+20"
-            color="#FF00FF"
-            border-color="#00FFFF"
-            border-radius="25"
-            border-thickness="5"
-            margin="100"
+            overflow="3"
+            width="auto"
+            height="auto"
+            margin="+20"
+    />
+    <item2
+            width="+20"
+            height="+20"
+            margin=""
     />
 </attributes>
 

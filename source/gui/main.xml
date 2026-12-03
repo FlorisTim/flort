@@ -1,8 +1,20 @@
 <screen attributes="source/gui/attributes/basic.xml">
-    <parent>
+    <item>
         <item/>
         <item/>
         <item/>
         <item/>
-    </parent>
+        <item>
+            <item/>
+            <item/>
+            <item/>
+            <item/>
+            <item/>
+
+        </item>
+        <item/>
+        <item/>
+        <item/>
+        <item/>
+    </item>
 </screen>
