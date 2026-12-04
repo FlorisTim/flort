@@ -1,3 +1,4 @@
+use std::cmp::{max, min};
 use std::collections::HashMap;
 use macroquad::color::{Color};
 use macroquad::window::{screen_height, screen_width};
@@ -17,6 +18,9 @@ pub type LayoutElement = [u8; 2048];
 trait AddSize{
     fn add(self, element: Self) -> Self;
     fn sub(self, element: Self) -> Self;
+    fn double(self) -> Self;
+
+    fn biggest(self, element: Self) -> Self;
 }
 
 impl AddSize for Size {
@@ -25,6 +29,13 @@ impl AddSize for Size {
     }
     fn sub(self, element: Self) -> Self {
         (self.0 - element.0, self.1 - element.1)
+    }
+
+    fn double(self) -> Self {
+        (self.0 *2, self.1 *2)
+    }
+    fn biggest(self, element: Self) -> Self {
+       ( max(self.0, element.0), max( self.1 , element.1))
     }
 }
 struct Window {
@@ -36,11 +47,10 @@ struct Window {
     y_percent: Percent,
     x_pixel: Pixel,
     y_pixel: Pixel,
-    margin: (Pixel, Percent),
 }
 
 impl Window {
-    pub fn simple(x: (Pixel, Percent), y: (Pixel, Percent), width: (Pixel, Percent), height: (Pixel, Percent), margin: (Pixel, Percent)) -> Self {
+    pub fn simple(x: (Pixel, Percent), y: (Pixel, Percent), width: (Pixel, Percent), height: (Pixel, Percent)) -> Self {
         Self::new(
             x.1.checked_add(width.1).unwrap_or(x.1),
             y.1.checked_add(height.1).unwrap_or(y.1),
@@ -49,8 +59,7 @@ impl Window {
             x.1,
             y.1,
             x.0,
-            y.0,
-            margin
+            y.0
         )
     }
 
@@ -63,7 +72,6 @@ impl Window {
         y_percent: Percent,
         x_pixel: Pixel,
         y_pixel: Pixel,
-        margin: (Pixel, Percent)
     ) -> Window {
         Window {
             end_x_percent,
@@ -74,7 +82,6 @@ impl Window {
             y_percent,
             x_pixel,
             y_pixel,
-            margin,
         }
     }
 
@@ -102,7 +109,6 @@ impl Window {
             self.y_percent,
             self.x_pixel,
             self.y_pixel,
-            self.margin,
         )
     }
 }
@@ -116,7 +122,6 @@ const NULL_WINDOW: Window = Window {
     y_percent: 0,
     x_pixel: 0,
     y_pixel: 0,
-    margin: (0,0)
 };
 
 const ROOT_WINDOW: Window = Window {
@@ -128,7 +133,6 @@ const ROOT_WINDOW: Window = Window {
     y_percent: 0,
     x_pixel: 0,
     y_pixel: 0,
-    margin: (0,0)
 };
 
 pub struct LayoutParser {
@@ -236,19 +240,19 @@ impl LayoutParser {
     }
 
     pub fn nested_loop(&mut self, node: Node) {
-        let mut index: Pixel = 0;
+        let mut index: usize = 0;
 
         let children: Vec<Node> = node.children().filter(|node| node.is_element()).collect();
 
         let child_count = children.len();
 
-        let mut w_applied: Window = NULL_WINDOW;
-        let mut w_unapplied: Window = NULL_WINDOW;
+        let mut biggest_x: Size = (0,0);
+        let mut biggest_y: Size = (0,0);
         for child in children {
-            let w = self.process_style(&w_applied, &w_unapplied, child_count, index,  &child);
-            w_unapplied = w.clone();
-            w_applied = self.push_window(w);
-
+            let w = self.process_style(&mut biggest_x, &mut biggest_y, child_count, index, &child);
+            biggest_x = (w.end_x_pixel,w.end_x_percent).max(biggest_x);
+            biggest_y = (w.end_y_pixel,w.end_y_percent).max(biggest_y);
+            let w_applied = self.push_window(w);
             self.add_window(&w_applied);
             if child.has_children() && !child.eq(&node) {
                 println!("{:?}", child);
@@ -280,35 +284,86 @@ impl LayoutParser {
 
     fn process_style(
         &mut self,
-        last_window: &Window,
-        last_unapplied_window: &Window,
+        biggest_x: &mut Size,
+        biggest_y: &mut Size,
         child_count: usize,
-        index: Pixel,
+        index: usize,
         node: &Node,
     ) -> Window {
-        let mut attributes = self.attributes_of(node, None);
-        let direction = attributes.placement == Attributes::HORIZONTAL;
-        let mut parent_attributes = self.attributes_of(&node.parent().unwrap_or(node.document().root_element()), None);
+        let attributes = &self.attributes_of(node, None);
+        let parent_attributes = &self.attributes_of(&node.parent().unwrap_or(node.document().root_element()), None);
         let parent_window = self.windows.last().unwrap_or(&ROOT_WINDOW);
-        parent_attributes.width = parent_window.width();
-        parent_attributes.height = parent_window.height();
-        let mut position = attributes.margin;
-        let mut second_position = attributes.margin;
+
+        RealAttributes::new(
+            attributes,
+            parent_attributes,
+            parent_window,
+            child_count,
+            index,
+            biggest_x,
+            biggest_y,
+        ).window()
+    }
+}
 
 
-        //TODO MAKE IT WOOOOOOOOOOOOOOOORK
+struct RealAttributes{
+    width: Size,
+    height: Size,
+    x: Size,
+    y: Size,
+    margin: Size,
+    siblings: usize,
+    me_index: usize,
+    direction: u8
+}
+//so attributes is like "this is what i want", and real attributes is "this is the best i got"
+impl RealAttributes {
+    pub fn new(
+        attributes: &Attributes,
+        parent_attributes: &Attributes,
+        parent_window: &Window,
+        siblings: usize,
+        me_index: usize,
+        biggest_x: &mut Size,
+        biggest_y: &mut Size
+    ) -> RealAttributes {
 
+        //temporary moment of lucidity
+        let width = attributes.width.min(parent_window.width());
+        let height = attributes.height.min(parent_window.height());
 
-        if !direction {
-            let temp = attributes.height;
-            attributes.height = attributes.width;
-            attributes.width = temp;
-            let temp = position;
-            position = second_position;
-            position = temp;
+        let x = (parent_window.x_pixel, parent_window.x_percent);
+        let y = (parent_window.y_pixel, parent_window.y_percent);
+
+        RealAttributes{
+            width,
+            height,
+            x,
+            y,
+            margin: attributes.margin,
+            siblings,
+            me_index,
+            direction: attributes.placement
         }
-        let out = Window::simple(position, second_position, attributes.width, attributes.height, attributes.margin);
-        out
+    }
+
+    pub fn window(&self) -> Window {
+        //todo actually, do the calculations here
+
+
+        let x = self.x.add(self.margin);
+        let y = self.y.add(self.margin);
+
+        let width = self.width.sub(self.margin.double());
+        let height = self.height.sub(self.margin.double());
+        //margin applied HERE as to not wake any monsters when doing anything funky with the x y width and height
+        Window::simple(
+            x,
+            y,
+            width,
+            height,
+        )
     }
 }
 
@@ -334,9 +389,6 @@ const NONE: &str = "";
 const CHARS: [char; 16] = [
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
 ];
-
-
-
 
 impl Attributes {
 
