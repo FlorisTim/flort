@@ -170,9 +170,7 @@ impl GraphicParser {
                         let mut number = Self::parse_number(&test);
                         let negative = number < 0;
                         number = number.abs();
-                        if number >= 8192
-                        /*8192 is 2^13, 3 bits are used to declare what type of number it is*/
-                        {
+                        if number >= 8192 { //8192 is 2^13, 3 bits are used to declare what type of number it is
                             println!("{}{}", "number too big or small (allowed range is from negative to positive 8191): ".red(), &test.on_black().white());
                             exit(65)
                         }

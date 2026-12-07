@@ -1,11 +1,10 @@
 use std::cmp::{max, min};
-use std::collections::HashMap;
 use macroquad::color::{Color};
 use macroquad::window::{screen_height, screen_width};
 use roxmltree::{Document, Node, NodeId};
 use std::fs;
-use std::ptr::eq;
-use macroquad::miniquad::gl::glUniformMatrix2fv;
+use std::io::Bytes;
+use macroquad::shapes::draw_rectangle;
 use crate::graphicslang::{DrawELement, GraphicDrawer};
 
 //NOTE: this is ALWAYS between 0 and 255, I'm using an Percent to represent more than 256 states,
@@ -21,6 +20,9 @@ trait AddSize{
     fn double(self) -> Self;
 
     fn biggest(self, element: Self) -> Self;
+    fn smallest(self, element: Self) -> Self;
+    fn add_set(&mut self, element: Self);
+    fn is_more(&mut self, element: Self) -> bool;
 }
 
 impl AddSize for Size {
@@ -28,7 +30,7 @@ impl AddSize for Size {
         (self.0 + element.0, self.1 + element.1)
     }
     fn sub(self, element: Self) -> Self {
-        (self.0 - element.0, self.1 - element.1)
+        (self.0 - element.0, (self.1 as i32 - element.1 as i32) as Percent)
     }
 
     fn double(self) -> Self {
@@ -36,6 +38,17 @@ impl AddSize for Size {
     }
     fn biggest(self, element: Self) -> Self {
        ( max(self.0, element.0), max( self.1 , element.1))
+    }
+    fn smallest(self, element: Self) -> Self {
+        ( self.0, min( self.1 , element.1))
+    }
+
+    fn add_set(&mut self, element: Self) {
+        *self = self.add(element);
+    }
+
+    fn is_more(&mut self, element: Self) -> bool {
+        (if self.0 + element.0 > 0 { self.0 > element.0 } else {false}) || self.1 > 255
     }
 }
 struct Window {
@@ -47,10 +60,15 @@ struct Window {
     y_percent: Percent,
     x_pixel: Pixel,
     y_pixel: Pixel,
+    inset: Size,
+    color: [u8; 4],
+    border_color: [u8; 4],
+    border_width: Pixel,
+    border_radius: Pixel,
 }
 
 impl Window {
-    pub fn simple(x: (Pixel, Percent), y: (Pixel, Percent), width: (Pixel, Percent), height: (Pixel, Percent)) -> Self {
+    pub fn simple(x: (Pixel, Percent), y: (Pixel, Percent), width: (Pixel, Percent), height: (Pixel, Percent), inset: Size, colors: &Attributes) -> Self {
         Self::new(
             x.1.checked_add(width.1).unwrap_or(x.1),
             y.1.checked_add(height.1).unwrap_or(y.1),
@@ -59,7 +77,12 @@ impl Window {
             x.1,
             y.1,
             x.0,
-            y.0
+            y.0,
+            inset,
+            colors.color,
+            colors.border_color,
+            colors.border_width,
+            colors.border_radius,
         )
     }
 
@@ -72,6 +95,11 @@ impl Window {
         y_percent: Percent,
         x_pixel: Pixel,
         y_pixel: Pixel,
+        inset: Size,
+        color: [u8; 4],
+        border_color: [u8; 4],
+        border_width: Pixel,
+        border_radius: Pixel,
     ) -> Window {
         Window {
             end_x_percent,
@@ -82,6 +110,11 @@ impl Window {
             y_percent,
             x_pixel,
             y_pixel,
+            inset,
+            color,
+            border_color,
+            border_width,
+            border_radius
         }
     }
 
@@ -109,6 +142,11 @@ impl Window {
             self.y_percent,
             self.x_pixel,
             self.y_pixel,
+            self.inset,
+            self.color,
+            self.border_color,
+            self.border_width,
+            self.border_radius,
         )
     }
 }
@@ -122,6 +160,11 @@ const NULL_WINDOW: Window = Window {
     y_percent: 0,
     x_pixel: 0,
     y_pixel: 0,
+    inset: (0, 0),
+    border_color: [255,255,255,0],
+    color: [255,255,255,0],
+    border_width: 0,
+    border_radius: 0,
 };
 
 const ROOT_WINDOW: Window = Window {
@@ -133,6 +176,11 @@ const ROOT_WINDOW: Window = Window {
     y_percent: 0,
     x_pixel: 0,
     y_pixel: 0,
+    inset: (0, 0),
+    border_color: [255,255,255,0],
+    color: [255,255,255,0],
+    border_width: 0,
+    border_radius: 0,
 };
 
 pub struct LayoutParser {
@@ -207,6 +255,27 @@ impl LayoutParser {
 
         self.add_byte(window.end_y_pixel as u8);
         self.add_byte((window.end_y_pixel >> 8) as u8);
+
+
+        self.add_byte(window.inset.0 as u8);
+        self.add_byte((window.inset.0 >> 8) as u8);
+
+        self.add_byte(window.inset.1 as u8);
+
+        self.add_byte(window.color[0]);
+        self.add_byte(window.color[1]);
+        self.add_byte(window.color[2]);
+        self.add_byte(window.color[3]);
+        self.add_byte(window.border_color[0]);
+        self.add_byte(window.border_color[1]);
+        self.add_byte(window.border_color[2]);
+        self.add_byte(window.border_color[3]);
+
+        self.add_byte(window.border_radius as u8);
+        self.add_byte((window.border_radius >> 8) as u8);
+
+        self.add_byte(window.border_width as u8);
+        self.add_byte((window.border_width >> 8) as u8);
     }
 
 
@@ -236,7 +305,7 @@ impl LayoutParser {
         if div == 0 {
             return 0;
         }
-        ((256 / div) * part as usize) as u8
+        ((255 / div) * part as usize) as u8
     }
 
     pub fn nested_loop(&mut self, node: Node) {
@@ -244,16 +313,17 @@ impl LayoutParser {
 
         let children: Vec<Node> = node.children().filter(|node| node.is_element()).collect();
 
-        let child_count = children.len();
-
-        let mut biggest_x: Size = (0,0);
+        let mut latest_x: Size = (0,0);
+        let mut latest_y: Size = (0,0);
         let mut biggest_y: Size = (0,0);
         for child in children {
-            let w = self.process_style(&mut biggest_x, &mut biggest_y, child_count, index, &child);
-            biggest_x = (w.end_x_pixel,w.end_x_percent).max(biggest_x);
-            biggest_y = (w.end_y_pixel,w.end_y_percent).max(biggest_y);
+            let w = self.process_style(&mut latest_x, &mut latest_y, &mut biggest_y, &child);
+            latest_x = (w.end_x_pixel,w.end_x_percent).biggest(latest_x);
+            biggest_y = (w.end_y_pixel,w.end_y_percent).biggest(biggest_y);
+            latest_y = (w.y_pixel,w.y_percent);
             let w_applied = self.push_window(w);
             self.add_window(&w_applied);
+
             if child.has_children() && !child.eq(&node) {
                 println!("{:?}", child);
                 self.nested_loop(child);
@@ -284,129 +354,120 @@ impl LayoutParser {
 
     fn process_style(
         &mut self,
-        biggest_x: &mut Size,
+        latest_x: &mut Size,
+        latest_y: &mut Size,
         biggest_y: &mut Size,
-        child_count: usize,
-        index: usize,
         node: &Node,
     ) -> Window {
         let attributes = &self.attributes_of(node, None);
-        let parent_attributes = &self.attributes_of(&node.parent().unwrap_or(node.document().root_element()), None);
         let parent_window = self.windows.last().unwrap_or(&ROOT_WINDOW);
 
         RealAttributes::new(
             attributes,
-            parent_attributes,
             parent_window,
-            child_count,
-            index,
-            biggest_x,
+            latest_x,
+            latest_y,
             biggest_y,
         ).window()
     }
 }
 
 
-struct RealAttributes{
+struct RealAttributes<'a> {
+    attributes: &'a Attributes,
     width: Size,
     height: Size,
     x: Size,
     y: Size,
-    margin: Size,
-    siblings: usize,
-    me_index: usize,
-    direction: u8
+    inset: Size,
+    latest_x: Size,
+    latest_y: Size,
 }
 //so attributes is like "this is what i want", and real attributes is "this is the best i got"
-impl RealAttributes {
-    pub fn new(
-        attributes: &Attributes,
-        parent_attributes: &Attributes,
-        parent_window: &Window,
-        siblings: usize,
-        me_index: usize,
-        biggest_x: &mut Size,
-        biggest_y: &mut Size
-    ) -> RealAttributes {
+impl RealAttributes<'_> {
+    pub fn new<'a>(
+        attributes: &'a Attributes,
+        parent_window: &'a Window,
+        latest_x: &'a mut (i16, u16),
+        latest_y: &'a mut (i16, u16),
+        biggest_y: &'a mut (i16, u16),
+    ) -> RealAttributes<'a>{
 
-        //temporary moment of lucidity
-        let width = attributes.width.min(parent_window.width());
-        let height = attributes.height.min(parent_window.height());
+        let width = attributes.width;
+        let height = attributes.height;
 
         let x = (parent_window.x_pixel, parent_window.x_percent);
-        let y = (parent_window.y_pixel, parent_window.y_percent);
+        let mut y = (parent_window.y_pixel, parent_window.y_percent);
+
+        let end =  (parent_window.end_x_pixel, parent_window.end_x_percent);
+
+        let overflow = latest_x.add(width).is_more(end);
+        if overflow {
+            *latest_x = x;
+            *latest_y = *biggest_y;
+
+            y = *latest_y;
+        }
 
         RealAttributes{
+            attributes,
             width,
             height,
-            x,
-            y,
-            margin: attributes.margin,
-            siblings,
-            me_index,
-            direction: attributes.placement
+            x: x.add(attributes.x_offset),
+            y: attributes.y_offset,
+            inset: attributes.inset.add(parent_window.inset),
+            latest_x: *latest_x,
+            latest_y: *latest_y,
         }
     }
 
     pub fn window(&self) -> Window {
-        //todo actually, do the calculations here
+        let x = self.x.add(self.latest_x);
+        let y = self.y.add(self.latest_y);
 
-
-        let x = self.x.add(self.margin);
-        let y = self.y.add(self.margin);
-
-        let width = self.width.sub(self.margin.double());
-        let height = self.height.sub(self.margin.double());
-        //margin applied HERE as to not wake any monsters when doing anything funky with the x y width and height
         Window::simple(
             x,
             y,
-            width,
-            height,
+            self.width,
+            self.height,
+            self.inset,
+            self.attributes,
         )
+
     }
 }
 
 #[derive(Debug)]
 struct Attributes {
-    auto_width: bool,
-    auto_height: bool,
-    align: u8,
-    placement: u8,
-    margin: (Pixel, Percent),
-    spacing: u8,
+    x_offset: (Pixel, Percent),
+    y_offset: (Pixel, Percent),
+    inset: (Pixel, Percent),
     width: (Pixel, Percent),
     height: (Pixel, Percent),
     color: [u8; 4],
     border_color: [u8; 4],
     border_radius: Pixel,
     border_width: Pixel,
-    overflow: i16
+    
 }
 
 const NONE: &str = "";
 
-const CHARS: [char; 16] = [
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
-];
+const CHARS: [char; 16] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'];
 
 impl Attributes {
 
     pub fn clone(&self) -> Self{
         Self{
-            auto_width: self.auto_width,
-            auto_height: self.auto_height,
-            align: self.align,
-            placement: self.placement,
-            margin: self.margin,
-            spacing: self.spacing,
+            x_offset: self.x_offset,
+            y_offset: self.y_offset,
+            inset: self.inset,
             width: self.width,
             height: self.height,
             color: self.color,
             border_color: self.border_color,
             border_radius: self.border_radius,
             border_width: self.border_width,
-            overflow: self.overflow,
         }
     }
 
@@ -426,20 +487,8 @@ impl Attributes {
         r + if str.len() == 1 { r/16 } else { 0 }
     }
 
-    pub const AUTO: u8 = 0;
-    pub const BETWEEN: u8 = 1;
-    pub const AROUND: u8 = 2;
-    pub const SIMPLE: u8 = 3;
 
-    fn p_spacing(str: &str) -> u8 {
-        match str {
-            "auto" => 0,
-            "between" => 1,
-            "around" => 2,
-            "simple" => 3,
-            _ => 0
-        }
-    }
+
 
     fn p_size(str: &str) -> (Pixel, Percent){
         let mut pixel = 0;
@@ -461,7 +510,7 @@ impl Attributes {
             pixel_test = &split.1.trim_start_matches("-");
         }
 
-        percent = (Self::p_number(test) as f32 * 2.55) as Percent;
+        percent = (Self::p_number(test) as f32 * 2.56) as Percent;
         pixel = Self::p_number(pixel_test) * if pixel_neg { -1 } else { 1 };
 
         (pixel, percent)
@@ -515,30 +564,6 @@ impl Attributes {
         out
     }
 
-    pub const HORIZONTAL: u8 = 0;
-    pub const VERTICAL: u8 = 1;
-
-    fn p_placement(str: &str) -> u8 {
-        match str {
-            "horizontal" => 0,
-            "vertical" => 1,
-            _ => 0,
-        }
-    }
-
-    pub const CENTER: u8 = 0;
-    pub const START: u8 = 1;
-    pub const END: u8 = 2;
-
-    fn p_align(str: &str) -> u8 {
-        match str {
-            "center" => 0,
-            "start" => 1,
-            "end" => 2,
-            _ => 1,
-        }
-    }
-
     fn try_get<T: std::fmt::Debug>(node: &Node, test: &str, predicate: impl Fn(&str) -> T) -> T {
         println!("tried to get {test}");
         let out = if let Some(a) = node.attribute(test) {
@@ -566,19 +591,11 @@ impl Attributes {
         }
         println!("ignore default!");
         let node = a.first().unwrap();
-
-        out.align = Self::try_get(node, "align", |a| Self::p_align(a));
-
-        out.placement = Self::try_get(node, "placement", |a| Self::p_placement(a));
-
-        out.spacing = Self::try_get(node, "spacing", |a| Self::p_spacing(a));
+        out.x_offset = Self::try_get(node, "x-offset", |a| Self::p_size(a));
+        out.y_offset = Self::try_get(node, "y-offset", |a| Self::p_size(a));
 
         out.width = Self::try_get(node, "width", |a| Self::p_size(a));
         out.height = Self::try_get(node, "height", |a| Self::p_size(a));
-        out.auto_width = out.width.1 > 255;
-        out.auto_height = out.height.1 > 255;
-        out.width.1 = out.width.1.clamp(0,255);
-        out.height.1 = out.height.1.clamp(0,255);
 
         out.color = Self::try_get(node, "color", |a| Self::p_color(a));
         out.border_color = Self::try_get(node, "border-color", |a| Self::p_color(a));
@@ -586,9 +603,7 @@ impl Attributes {
         out.border_radius = Self::try_get(node, "border-radius", |a| Self::p_number(a));
         out.border_width = Self::try_get(node, "border-thickness", |a| Self::p_number(a));
 
-        out.overflow = Self::try_get(node, "overflow", |a| Self::p_number(a));
-
-        out.margin = Self::try_get(node, "margin", |a| Self::p_size(a));
+        out.inset = Self::try_get(node, "inset", |a| Self::p_size(a));
 
         out
     }
@@ -596,59 +611,62 @@ impl Attributes {
     pub fn default() -> Attributes {
         println!("default called!");
         Attributes {
-            auto_width: false,
-            auto_height: false,
-            align: Self::p_align(NONE),
-            placement: Self::p_placement(NONE),
-            spacing: Self::p_spacing(NONE),
             width: (25, 0),
             height: (25, 0),
             color: Self::p_color("#FF00FFFF"),
             border_color: Self::p_color("#00FF00FF"),
             border_width: 5,
             border_radius: 5,
-            margin: (0,0),
-            overflow: 0
+            inset: (0,0),
+            x_offset: (0, 0),
+            y_offset: (0, 0),
         }
     }
 }
 
+fn pixel_objective(bytes: &[u8], offset: usize) -> Pixel{
+    i16::from_le_bytes([bytes[offset], bytes[offset+1]])
+}
+fn color_objective(bytes: &[u8], color: usize) -> Color{
+    Color::from_rgba(bytes[color], bytes[color+1], bytes[color+2], bytes[color+3])
+}
+
+fn inset_objective(bytes: &[u8], inset: usize, screen_value: f32) -> f32{
+    calc_objective(bytes, inset + 2, inset, screen_value)
+}
+
 fn calc_objective(bytes: &[u8], percent: usize, offset: usize, screen_value: f32) -> f32 {
-    (((bytes[percent] as f32 / 255.) * screen_value) as Pixel
-        + i16::from_le_bytes([bytes[offset], bytes[offset+1]])) as f32
+    let total_pixel = ((bytes[percent] as f32 / 255.) * screen_value) as Pixel;
+
+    (total_pixel + i16::from_le_bytes([bytes[offset], bytes[offset+1]])) as f32
 }
 pub fn draw(el: LayoutElement, drawer: &mut GraphicDrawer, default: &DrawELement) {
-    let std_atr = GraphicDrawer::attributes(
-        200.0,
-        75.0,
-        100.0,
-        100.0,
-        Color::from_rgba(255, 0, 255, 255),
-        Color::from_rgba(0, 255, 255, 255),
-        5.0,
-        5.0,
-    );
     for i in 0..el[0] {
-        let i = (i as usize * 12) + 513;
-        let bytes = &el[i..i + 12];
+        let i = (i as usize * 27) + 513;
+        let bytes = &el[i..i + 27];
 
-        let x = calc_objective(bytes, 0, 4, screen_width());
-        let w = calc_objective(bytes, 2, 8, screen_width()) - x;
-        let y = calc_objective(bytes, 1, 6, screen_height());
-        let h = calc_objective(bytes, 3, 10, screen_height()) - y;
+        let mw = inset_objective(bytes, 12, screen_width());
+        let mh = inset_objective(bytes, 12, screen_height());
+
+        let x = calc_objective(bytes, 0, 4, screen_width()) + mw;
+        let w = calc_objective(bytes, 2, 8, screen_width()) - (x + mw);
+        let y = calc_objective(bytes, 1, 6, screen_height()) + mh;
+        let h = calc_objective(bytes, 3, 10, screen_height()) - (y + mh);
         let std_atr = GraphicDrawer::attributes(
             x,
             y,
             w,
             h,
-            Color::from_rgba(255, 0, 255, 255),
-            Color::from_rgba(0, 255, 255, 255),
-            10.0,
-            4.0,
+            color_objective(bytes, 15),
+            color_objective(bytes, 19),
+            pixel_objective(bytes, 23) as f32,
+            pixel_objective(bytes, 25) as f32,
         );
 
         if w > 10.0 && h > 10.0 {
             drawer.draw_element(*default, std_atr);
+        } else if w > 0.0 && h > 0.0  {
+            draw_rectangle(x,y,w,h,macroquad::color::WHITE);
         }
     }
 }

@@ -1,30 +1,16 @@
-mod common;
+
 pub mod graphicslang;
-mod lexer;
-mod parser;
-mod reader;
 mod layoutparser;
 
 
-use crate::common::CompilerConfig;
 use crate::graphicslang::{GraphicDrawer, GraphicParser};
-use crate::lexer::Lexer;
 use macroquad::prelude::*;
 use std::fs;
-use macroquad::miniquad::gl::glDeleteBuffers;
-use crate::layoutparser::{draw, LayoutParser};
+use crate::layoutparser::{LayoutParser};
 
 #[macroquad::main("Sketch")]
 async fn main() {
-    let file = fs::read_to_string("source/code/test.java");
-    let config = CompilerConfig::default();
-    let mut lexer: Lexer = Lexer::new(&config);
-    lexer.get_tokens(&*(file.unwrap_or_default() + "\x04"));
-    for token in &lexer.output_tokens {
-        dbg!(&token.typ);
-        dbg!(&token.text);
-        println!("-----")
-    }
+    
 
     let mut gdrawer = GraphicDrawer::new();
     let mut gparser = GraphicParser::new();
