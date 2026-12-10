@@ -325,7 +325,6 @@ impl LayoutParser {
             self.add_window(&w_applied);
 
             if child.has_children() && !child.eq(&node) {
-                println!("{:?}", child);
                 self.nested_loop(child);
             }
             self.pop_window();
@@ -528,11 +527,9 @@ impl Attributes {
                 str = &str[1..str.len()];
             }
         } else {
-            println!("failed to parse number");
             return 0;
         }
         if str.is_empty() {
-            println!("empty string {str}");
             return 0;
         }
 
@@ -565,20 +562,15 @@ impl Attributes {
     }
 
     fn try_get<T: std::fmt::Debug>(node: &Node, test: &str, predicate: impl Fn(&str) -> T) -> T {
-        println!("tried to get {test}");
         let out = if let Some(a) = node.attribute(test) {
-            println!("{test} = {a:?}");
             predicate(a)
         } else {
-            println!("{test} = nothing?");
             predicate(NONE)
         };
-        println!("{test} = {out:?}");
         out
     }
 
     pub fn from_xml(doc: &Document, focus: &Node) -> Attributes {
-        println!("focus {:?}", focus);
 
         let a: Vec<Node> = doc
             .root_element()
@@ -589,7 +581,6 @@ impl Attributes {
         if a.is_empty() {
             return out;
         }
-        println!("ignore default!");
         let node = a.first().unwrap();
         out.x_offset = Self::try_get(node, "x-offset", |a| Self::p_size(a));
         out.y_offset = Self::try_get(node, "y-offset", |a| Self::p_size(a));
@@ -609,7 +600,6 @@ impl Attributes {
     }
 
     pub fn default() -> Attributes {
-        println!("default called!");
         Attributes {
             width: (25, 0),
             height: (25, 0),

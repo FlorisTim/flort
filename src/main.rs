@@ -1,7 +1,10 @@
 
+mod compiler;
 pub mod graphicslang;
 mod layoutparser;
+mod compiler_config;
 
+pub use compiler::*;
 
 use crate::graphicslang::{GraphicDrawer, GraphicParser};
 use macroquad::prelude::*;
@@ -10,7 +13,9 @@ use crate::layoutparser::{LayoutParser};
 
 #[macroquad::main("Sketch")]
 async fn main() {
-    
+
+
+    println!("{:?}",lexer::Lexer::parse_number("0x1f"));
 
     let mut gdrawer = GraphicDrawer::new();
     let mut gparser = GraphicParser::new();
@@ -27,13 +32,11 @@ async fn main() {
         5.0,
         5.0,
     );
-    println!("{:?}", gparser.output);
     set_default_font(load_ttf_font("source/gui/fonts/roboto.ttf").await.unwrap());
 
     let mut a = LayoutParser::new();
     let file = fs::read_to_string("source/gui/main.xml");
     a.parse_layout(&*file.unwrap_or(String::new()));
-    println!("{:?}", a.output);
     loop {
         clear_background(BLACK);
 
