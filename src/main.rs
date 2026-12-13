@@ -14,8 +14,10 @@ use crate::layoutparser::{LayoutParser};
 #[macroquad::main("Sketch")]
 async fn main() {
 
-
-    println!("{:?}",lexer::Lexer::parse_number("0x1f"));
+    let a =  lexer::Lexer::new("a+= .5").lex();
+    for i in a {
+        println!("{:?}", i);
+    }
 
     let mut gdrawer = GraphicDrawer::new();
     let mut gparser = GraphicParser::new();
