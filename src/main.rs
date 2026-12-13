@@ -1,4 +1,6 @@
 
+
+
 mod compiler;
 pub mod graphicslang;
 mod layoutparser;
@@ -9,12 +11,15 @@ pub use compiler::*;
 use crate::graphicslang::{GraphicDrawer, GraphicParser};
 use macroquad::prelude::*;
 use std::fs;
+use crate::compiler_config::Config;
 use crate::layoutparser::{LayoutParser};
 
 #[macroquad::main("Sketch")]
 async fn main() {
 
-    let a =  lexer::Lexer::new("a+= .5").lex();
+
+    let c =  &Config::default();
+    let a =  lexer::Lexer::new("HashMap<Integer> a = new HashMap<>(); a +=.1", c).lex();
     for i in a {
         println!("{:?}", i);
     }

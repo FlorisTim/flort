@@ -1,32 +1,8 @@
 use crate::lexer::LexerType::*;
 use crate::lexer::NumberType::*;
 use num_traits::Num;
-use std::fmt::Debug;
-
-//FOR CONFIG
-const NORMAL: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890";
-const SYNTAX: &str = "!@#$%^&*<({[]})>-=+:;\\,./?\"'";
-
-const STRING: &[(&str, &str)] = &[("\"", "\"")];
-const NUMBER_TYPES: &[(&str, NumberType)] = &[("f", F32), ("F", F32), ("d", F64), ("D", F64)];
-const NUMBER_BASES: &[(&str, u32)] = &[("0x", 16), ("0", 8), ("0b", 2), ("0o", 8)];
-const KEYWORDS: &[(&str)] = &["if", "else", "while", "class", "let"];
-
-//------
-
-trait CharType {
-    fn is_syntax(&self) -> bool;
-    fn is_normal(&self) -> bool;
-}
-
-impl CharType for char {
-    fn is_syntax(&self) -> bool {
-        SYNTAX.contains(*self)
-    }
-    fn is_normal(&self) -> bool {
-        NORMAL.contains(*self)
-    }
-}
+use std::fmt::{Debug};
+use crate::compiler_config::{Config, Global};
 
 #[derive(Debug, Copy, Clone)]
 pub enum NumberType {
@@ -62,7 +38,7 @@ pub enum LexerType<'a> {
     Char(&'a str),                 // chars
     Identifier(&'a str), //identifiers like custom types, method and variable names or anything unknown
     Constant(&'a str),   //constants like true, false and null
-    SyntaxChar(&'a str),
+    SyntaxSymbol(&'a str), //like + or - or *, only a str because the examples listed can all be unary too.. so not determining the meaning here.
     Dummy(&'a str), // for testing
 }
 
@@ -80,21 +56,21 @@ pub struct Lexicon<'a> {
     index_end: usize,
 }
 pub struct Lexer<'a> {
+    config: &'a Config<'a>,
     source: &'a str,
     view_start: usize,
     view_end: usize,
     view: &'a str,
-    last_view: &'a str,
+    next_view: &'a str,
     lex_mode: ReadMode,
     line: usize,
     char: char,
-    last_char: char,
     pub lexicons: Vec<Lexicon<'a>>,
 }
 
 impl Lexer<'_> {
-    fn number_type_of(test: &str, base: u32) -> (usize, &NumberType) {
-        for value in NUMBER_TYPES.iter() {
+    fn number_type_of(&self, test: &str, base: u32) -> (usize, &NumberType) {
+        for value in self.config.number_types.iter() {
             if value.0.chars().last().unwrap_or('\0').is_digit(base) {
                 continue;
             }
@@ -107,8 +83,8 @@ impl Lexer<'_> {
         }
         (test.len(), &I32)
     }
-    fn number_base_of(test: &str) -> (usize, u32) {
-        for value in NUMBER_BASES.iter() {
+    fn number_base_of(&self, test: &str) -> (usize, u32) {
+        for value in self.config.number_bases.iter() {
             if test.starts_with(value.0) {
                 if test.len() == value.0.len() {
                     break;
@@ -118,42 +94,45 @@ impl Lexer<'_> {
         }
         (0, 10)
     }
-    fn parse_number<'a>(test: &str) -> Option<LexerType> {
-        let negative = test.starts_with('-');
-        let test = if negative { &test[1..] } else { test };
-        let base = Lexer::number_base_of(test);
+    fn parse_number<'a>(&self, test: &'a str) -> Option<LexerType<'a>> {
+        if test.starts_with('-') ||  test.starts_with('+') {return None}
+        let base = self.number_base_of(test);
         let mut test = &test[base.0..];
 
-        let typ = Self::number_type_of(test, base.1);
+        let typ = self.number_type_of(test, base.1);
         test = &test[..typ.0];
 
         let mut out: Option<LexerType> = None;
         if test.contains('.') || typ.1.is_float() {
             let float = f64::from_str_radix(test, base.1);
             if let Ok(float) = float {
-                out = Some(Float(float * if negative { -1. } else { 1. }, typ.1.clone()));
+                out = Some(Float(float, typ.1.clone()));
             }
         } else {
             let int = i128::from_str_radix(test, base.1);
             if let Ok(int) = int {
-                out = Some(Integer(int * if negative { -1 } else { 1 }, typ.1.clone()));
+                out = Some(Integer(int, typ.1.clone()));
             }
         }
         out
     }
-    fn determine_type(test: &str) -> LexerType {
-        if let Some(number) = Self::parse_number(test) {
+    fn determine_type<'a>(&self, test: &'a str) -> LexerType<'a> {
+        if let Some(number) = self.parse_number(test) {
             number
-        } else if KEYWORDS.contains(&test) {
+        } else if self.config.keywords.contains(&test) {
             Keyword(test)
+        } else if self.config.complex_symbols.contains(&test) ||
+        if let ReadMode::Syntax = self.lex_mode{true} else {false}
+        {
+            SyntaxSymbol(test)
         } else {
             Identifier(test)
         }
     }
 
-    fn parse_string_starter(test: &str) -> Option<usize> {
-        for s in 0..STRING.len() {
-            if STRING[s].0 == test {
+    fn parse_string_starter(&self, test: &str) -> Option<usize> {
+        for s in 0..self.config.string_symbols.len() {
+            if self.config.string_symbols[s].0 == test {
                 return Some(s);
             }
         }
@@ -162,7 +141,7 @@ impl Lexer<'_> {
 }
 
 impl<'a> Lexer<'a> {
-    pub fn new(source: &'a str) -> Lexer<'a> {
+    pub fn new(source: &'a str, config: &'a Config) -> Lexer<'a> {
         Lexer {
             source,
             view_start: 0,
@@ -170,64 +149,95 @@ impl<'a> Lexer<'a> {
             lex_mode: ReadMode::Normal,
             line: 0,
             view: "",
-            last_view: "",
+            next_view: "",
             char: '\0',
-            last_char: '\0',
             lexicons: Vec::new(),
+            config,
         }
     }
+
     pub fn lex(mut self) -> Vec<Lexicon<'a>> {
         self.view_start = 0;
         self.view_end = 0;
         for c in self.source.chars() {
-            self.last_char = self.char;
             self.char = c;
             self.view_end += 1;
 
             if c == ' ' {
+                if let ReadMode::Number = self.lex_mode {
+                    if let None = self.parse_number(&self.next_view) {
+                        Global::error(format_args!("Invalid number on char {} to {}, \"{}\"", self.view_start, self.view_end, self.view));
+                    }
+                }
                 self.emit();
                 self.lex_mode = ReadMode::Normal;
             }
 
             match self.lex_mode {
-                // ReadMode::Number => self.number_mode(),
                 // ReadMode::String(typ) => self.string_mode(typ),
                 ReadMode::Normal => self.normal_mode(),
                 ReadMode::Syntax => self.syntax_mode(),
                 _ => (),
             }
 
-            self.view = &self.source[self.view_start..self.view_end];
+            self.view = &self.source[self.view_start..self.view_end].trim();
+            self.next_view = if self.view_end + 1 > self.source.len() {self.view} else {&self.source[self.view_start..self.view_end+1].trim()};
         }
+        self.emit();
 
         self.lexicons
     }
 
+    fn number_check(& self) -> bool{
+        if let Some(_) = self.parse_number(&self.next_view) {
+           true
+        } else {
+            false
+        }
+    }
+
+    fn char_is_syntax(&self) -> bool {
+        self.config.syntax_chars.contains(self.char)
+    }
+
+    fn char_is_normal(&self) -> bool {
+        self.config.normal_chars.contains(self.char)
+    }
+
     fn syntax_mode(&mut self) {
-        if self.char.is_normal() {
+        if self.char_is_normal() || ( !self.config.complex_symbols.contains(&self.next_view)) {
+            if self.number_check() {
+                self.lex_mode = ReadMode::Number;
+                return;
+            }
             self.emit();
             self.lex_mode = ReadMode::Normal;
         }
     }
+
+
     fn normal_mode(&mut self) {
-        if self.char.is_syntax() {
+        if self.char_is_syntax() {
+            if self.number_check() {
+                self.lex_mode = ReadMode::Number;
+                return;
+            }
             self.emit();
             self.lex_mode = ReadMode::Syntax;
         }
     }
 
     fn emit(&mut self) {
-        let res = self.view.trim();
+        let typ = self.determine_type(self.view);
         let lexicon = Lexicon{
-            value: Dummy(self.view),
+            value: typ,
             index_start: self.view_start,
             index_end: self.view_end
         };
         self.view_start = self.view_end - 1;
-        if res.is_empty() {
+        if self.view.is_empty() {
             return;
         }
-        println!("{res}");
-
+        self.lexicons.push(lexicon);
     }
 }
