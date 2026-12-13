@@ -19,7 +19,7 @@ async fn main() {
 
 
     let c =  &Config::default();
-    let a =  lexer::Lexer::new("HashMap<Integer> a = new HashMap<>(); a +=.1", c).lex();
+    let a =  lexer::Lexer::new("if (a == 1) {return 2;}", c).lex();
     for i in a {
         println!("{:?}", i);
     }

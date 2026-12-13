@@ -66,9 +66,10 @@ pub struct Lexer<'a> {
     line: usize,
     char: char,
     pub lexicons: Vec<Lexicon<'a>>,
+    pub last_char: char,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
     fn number_type_of(&self, test: &str, base: u32) -> (usize, &NumberType) {
         for value in self.config.number_types.iter() {
             if value.0.chars().last().unwrap_or('\0').is_digit(base) {
@@ -94,7 +95,7 @@ impl Lexer<'_> {
         }
         (0, 10)
     }
-    fn parse_number<'a>(&self, test: &'a str) -> Option<LexerType<'a>> {
+    fn parse_number(&self, test: &'a str) -> Option<LexerType<'a>> {
         if test.starts_with('-') ||  test.starts_with('+') {return None}
         let base = self.number_base_of(test);
         let mut test = &test[base.0..];
@@ -106,25 +107,25 @@ impl Lexer<'_> {
         if test.contains('.') || typ.1.is_float() {
             let float = f64::from_str_radix(test, base.1);
             if let Ok(float) = float {
-                out = Some(Float(float, typ.1.clone()));
+                out = Some(Float(float, *typ.1));
             }
         } else {
             let int = i128::from_str_radix(test, base.1);
             if let Ok(int) = int {
-                out = Some(Integer(int, typ.1.clone()));
+                out = Some(Integer(int, *typ.1));
             }
         }
         out
     }
-    fn determine_type<'a>(&self, test: &'a str) -> LexerType<'a> {
+    fn determine_type(&self, test: &'a str) -> LexerType<'a> {
         if let Some(number) = self.parse_number(test) {
             number
         } else if self.config.keywords.contains(&test) {
             Keyword(test)
-        } else if self.config.complex_symbols.contains(&test) ||
-        if let ReadMode::Syntax = self.lex_mode{true} else {false}
-        {
+        } else if self.config.complex_symbols.contains(&test) || self.last_char_is_syntax() {
             SyntaxSymbol(test)
+        } else if self.config.constants.contains(&test) {
+            Constant(test)
         } else {
             Identifier(test)
         }
@@ -138,9 +139,7 @@ impl Lexer<'_> {
         }
         None
     }
-}
 
-impl<'a> Lexer<'a> {
     pub fn new(source: &'a str, config: &'a Config) -> Lexer<'a> {
         Lexer {
             source,
@@ -151,6 +150,7 @@ impl<'a> Lexer<'a> {
             view: "",
             next_view: "",
             char: '\0',
+            last_char: '\0',
             lexicons: Vec::new(),
             config,
         }
@@ -160,6 +160,7 @@ impl<'a> Lexer<'a> {
         self.view_start = 0;
         self.view_end = 0;
         for c in self.source.chars() {
+            self.last_char = self.char;
             self.char = c;
             self.view_end += 1;
 
@@ -194,6 +195,10 @@ impl<'a> Lexer<'a> {
         } else {
             false
         }
+    }
+
+    fn last_char_is_syntax(&self) -> bool {
+        self.config.syntax_chars.contains(self.last_char)
     }
 
     fn char_is_syntax(&self) -> bool {
