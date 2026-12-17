@@ -1,6 +1,3 @@
-
-
-
 mod compiler;
 pub mod graphicslang;
 mod layoutparser;
@@ -11,18 +8,28 @@ pub use compiler::*;
 use crate::graphicslang::{GraphicDrawer, GraphicParser};
 use macroquad::prelude::*;
 use std::fs;
+use num_traits::Num;
 use crate::compiler_config::Config;
-use crate::layoutparser::{LayoutParser};
+use crate::layoutparser::LayoutParser;
+use crate::lexer::Lexer;
+use crate::parser::Parser;
+
 
 #[macroquad::main("Sketch")]
 async fn main() {
 
 
     let c =  &Config::default();
-    let a =  lexer::Lexer::new("if (a == 1) {return 2;}", c).lex();
-    for i in a {
+
+    let a = Lexer::new("let a = 5;", c).lex();
+    for i in &a {
         println!("{:?}", i);
     }
+
+    let b = Parser::new(a, c).parse();
+
+    println!("{:?}", f64::from_str_radix("10E-10",10));
+
 
     let mut gdrawer = GraphicDrawer::new();
     let mut gparser = GraphicParser::new();

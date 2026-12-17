@@ -4,19 +4,26 @@
             height="100"
     />
     <item2
-            width="100"
-            height="100"
+            width="+200"
+            height="+100"
             x-offset="0"
             y-offset="0"
-            color="#FFFF"
+            color="#F0FF"
     />
-    <item
-            width="20"
-            height="10"
-            inset="0+10"
-            x-offset="10"
-            color="#0001"
+    <item3
+            width="+50"
+            height="+50"
+            color="#0F0F"
             border-color="#0001"
             border-radius="10"
+            inset="+2"
+    />
+    <item
+            width="+25"
+            height="+50"
+            color="#000F"
+            border-color="#0001"
+            border-radius="10"
+            inset="+2"
     />
 </attributes>
