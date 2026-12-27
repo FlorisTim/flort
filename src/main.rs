@@ -18,15 +18,19 @@ use crate::parser::Parser;
 #[macroquad::main("Sketch")]
 async fn main() {
 
+    let file = fs::read_to_string("source/code/test.java").unwrap();
 
     let c =  &Config::default();
 
-    let a = Lexer::new("let a = 5;", c).lex();
+    let a = Lexer::new(&*file, c).lex();
     for i in &a {
         println!("{:?}", i);
     }
 
-    let b = Parser::new(a, c).parse();
+    let mut b = Parser::new(a, c);
+    let b = b.parse();
+
+    println!("{b:?}");
 
     println!("{:?}", f64::from_str_radix("10E-10",10));
 

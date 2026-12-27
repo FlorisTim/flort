@@ -1,3 +1,1 @@
-class Main{
-    public Main
-}
+class One { int a(int b) =  }

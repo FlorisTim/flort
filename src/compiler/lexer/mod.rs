@@ -3,6 +3,7 @@ use crate::lexer::LexerType::*;
 use crate::lexer::ValueType::*;
 use num_traits::Num;
 use std::fmt::Debug;
+use crate::parser::Node;
 
 #[derive(Debug, Copy, Clone)]
 pub enum Constant {
@@ -10,9 +11,10 @@ pub enum Constant {
     False,
     Null,
     Undefined,
+    Default
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Default)]
 pub enum ValueType<'a> {
     U8,
     U16,
@@ -29,7 +31,7 @@ pub enum ValueType<'a> {
     Bool,
     String,
     Char,
-    Void,
+    #[default] Void,
     Pointer(&'a str),
 }
 
@@ -66,12 +68,23 @@ pub enum LexerType<'a> {
     Integer(i128, ValueType<'a>), // like 5 or 0x3
     Float(f64, ValueType<'a>),    // like 5.0
     String(&'a str, usize),       // raw strings, and their type
-    Primitive(ValueType<'a>),
     Char(&'a str),         // chars
     Identifier(&'a str), //identifiers like custom types, method and variable names or anything unknown
     Constant(Constant),  //constants like true, false and null
     SyntaxSymbol(&'a str), //like + or - or *, only a str because the examples listed can all be unary too.. so not determining the meaning here.
-    Dummy(&'a str),        // for testing
+    Primitive(ValueType<'a>),
+}
+
+impl<'a> LexerType<'a> {
+    pub fn to_node(&self) -> Option<Node<'a>>{
+        if let Integer(a,b) = self { Some(Node::Integer(*a,*b)) }
+        else if let Float(a, b) = self { Some(Node::Float(*a,*b)) }
+        else if let LexerType::String(a, b) = self { Some(Node::String(*a,*b)) }
+        else if let LexerType::Char(a) = self { Some(Node::Char(*a)) }
+        else if let Identifier(a) = self { Some(Node::Identifier(*a)) }
+        else if let Constant(a) = self { Some(Node::Constant(*a)) }
+        else { None }
+    }
 }
 
 #[derive(Debug)]
