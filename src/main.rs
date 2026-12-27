@@ -12,7 +12,7 @@ use num_traits::Num;
 use crate::compiler_config::Config;
 use crate::layoutparser::LayoutParser;
 use crate::lexer::Lexer;
-use crate::parser::Parser;
+use crate::parser::{DrawTree, Parser};
 
 
 #[macroquad::main("Sketch")]
@@ -23,12 +23,18 @@ async fn main() {
     let c =  &Config::default();
 
     let a = Lexer::new(&*file, c).lex();
-    for i in &a {
-        println!("{:?}", i);
-    }
 
     let mut b = Parser::new(a, c);
     let b = b.parse();
+
+    println!();
+    println!("-----------------------------------------------");
+    println!();
+    b.draw_tree();
+    println!();
+    println!("-----------------------------------------------");
+    println!();
+
 
     println!("{b:?}");
 

@@ -455,20 +455,7 @@ const NONE: &str = "";
 const CHARS: [char; 16] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'];
 
 impl Attributes {
-
-    pub fn clone(&self) -> Self{
-        Self{
-            x_offset: self.x_offset,
-            y_offset: self.y_offset,
-            inset: self.inset,
-            width: self.width,
-            height: self.height,
-            color: self.color,
-            border_color: self.border_color,
-            border_radius: self.border_radius,
-            border_width: self.border_width,
-        }
-    }
+    
 
     fn hex_to_byte(str: &str) -> u8 {
         let str = &*str.to_uppercase();

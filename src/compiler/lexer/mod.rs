@@ -83,6 +83,7 @@ impl<'a> LexerType<'a> {
         else if let LexerType::Char(a) = self { Some(Node::Char(*a)) }
         else if let Identifier(a) = self { Some(Node::Identifier(*a)) }
         else if let Constant(a) = self { Some(Node::Constant(*a)) }
+        else if let Primitive(a) = self { Some(Node::Primitive(*a)) }
         else { None }
     }
 }
@@ -231,11 +232,6 @@ impl<'a> Lexer<'a> {
             self.view_end += 1;
 
             if c == ' ' {
-                if let ReadMode::Number = self.lex_mode {
-                    if let None = self.parse_number(&self.next_view) {
-                        Global::error(format_args!("Invalid number on char {} to {}, \"{}\"", self.view_start, self.view_end, self.view));
-                    }
-                }
                 self.emit();
                 self.lex_mode = ReadMode::Normal;
             }
@@ -276,14 +272,14 @@ impl<'a> Lexer<'a> {
     }
 
     fn syntax_mode(&mut self) {
-        if self.char_is_normal() || (!self.config.complex_symbols.contains(&self.next_view)) {
-            if self.number_check() {
-                self.lex_mode = ReadMode::Number;
-                return;
-            }
-            self.emit();
-            self.lex_mode = ReadMode::Normal;
-        }
+        // if self.char_is_normal() || (!self.config.complex_symbols.contains(&self.next_view)) {
+        //     if self.number_check() {
+        //         self.lex_mode = ReadMode::Number;
+        //         return;
+        //     }
+        //     self.emit();
+        //     self.lex_mode = ReadMode::Normal;
+        // }
     }
 
     fn normal_mode(&mut self) {

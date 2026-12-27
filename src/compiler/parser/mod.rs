@@ -1,10 +1,14 @@
-use crate::lexer::Constant;
-use std::fmt::{Debug};
 use crate::compiler_config::{Config, Global};
 use crate::lexer::Keyword::*;
 use crate::lexer::LexerType::*;
-use crate::lexer::{LexerType, Lexicon, ValueType};
+use crate::lexer::{Constant, LexerType};
+use crate::lexer::{Lexicon, ValueType};
 use smallvec::SmallVec;
+use std::collections::HashMap;
+use std::default::Default;
+use std::fmt::Debug;
+use crate::parser::Node::BinaryOp;
+use crate::parser::Operation::FunctionCall;
 
 pub struct Parser<'a> {
     config: &'a Config<'a>,
@@ -13,37 +17,376 @@ pub struct Parser<'a> {
     depth: usize,
 }
 
-#[derive(Debug)]
-pub struct Block<'a>{
-    nodes: Vec<Node<'a>>
+pub trait DrawTree{
+    fn draw_tree(&self);
+    fn draw_tree_depth(&self, depth: usize);
 }
 
-#[derive(Debug)]
-pub enum Node<'a>{
+impl DrawTree for Vec<ClassDescription<'_>> {
+    fn draw_tree(&self) {
+        for class in self.iter(){
+            println!("{}", class.name);
+            class.fields.draw_tree();
+            class.methods.draw_tree();
+            println!("+");
+        }
+    }
+
+    fn draw_tree_depth(&self, depth: usize) {
+        self.draw_tree()
+    }
+}
+impl DrawTree for Vec<MethodDescription<'_>> {
+    fn draw_tree(&self) {
+        for method in self.iter(){
+            print!("|-> {}(", method.name);
+            for arg in &method.arguments{
+                print!("{}, ", arg.1);
+            }
+            println!(")");
+            if let Node::Block(block) = &method.body{
+                for node in &block.nodes{
+                    node.draw_tree_depth(2)
+                }
+            }
+
+            println!("|");
+        }
+    }
+
+    fn draw_tree_depth(&self, depth: usize) {
+        self.draw_tree()
+    }
+}
+impl DrawTree for Vec<FieldDescription<'_>> {
+    fn draw_tree(&self) {
+        for field in self.iter(){
+            println!("|-> {}", field.name);
+            field.value.draw_tree_depth(2);
+            println!("|");
+        }
+    }
+
+    fn draw_tree_depth(&self, depth: usize) {
+        self.draw_tree()
+    }
+}
+
+impl DrawTree for Node<'_>{
+    fn draw_tree(&self) {
+
+    }
+
+    fn draw_tree_depth(&self, depth: usize) {
+        match self{
+            Node::BinaryOp(op, a, b) => {
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> {op:?}");
+                a.draw_tree_depth(depth + 1);
+                if let Operation::FunctionCall = op{
+                    println!("{}", "|   ".repeat(depth));
+                    print!("{}", "|   ".repeat(depth));
+                    println!("Arguments given")
+                }
+                b.draw_tree_depth(depth + 1);
+                print!("{}", "|   ".repeat(depth));
+                println!();
+            }
+            Node::LeftUnaryOp(op, a) |
+            Node::RightUnaryOp(op, a)=> {
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> {op:?}");
+                a.draw_tree_depth(depth + 1);
+                print!("{}", "|   ".repeat(depth));
+                println!();
+            }
+            Node::Arguments(args) => {
+                for arg in args.iter(){
+                    arg.draw_tree_depth(depth);
+                }
+            }
+            Node::ArgumentSeparator => {
+            }
+            Node::Block(block) => {
+                for ex in &block.nodes{
+                    ex.draw_tree_depth(depth);
+                }
+            }
+            a => {
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> {a:?}");
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Block<'a> {
+    nodes: Vec<Node<'a>>,
+}
+
+impl<'a> Block<'a> {
+    fn new_node(body: Vec<Node>) -> Node{
+        Node::Block(Self::new(body))
+    }
+    fn new(body: Vec<Node>) -> Block {
+        Block{nodes: body}
+    }
+}
+
+#[derive(Debug, Eq, PartialEq, Hash, Copy, Clone)]
+pub enum Operation {
+    Addition,
+    Subtraction,
+    Multiplication,
+    Division,
+    Modulo,
+    Negative,
+    Positive,
+    Reference,
+    Dereference,
+    BitwiseAnd,
+    BitwiseOr,
+    BitwiseXor,
+    BitwiseNot,
+    BitShiftLeft,
+    BitShiftRight,
+    MoreThan,
+    LessThan,
+    Equals,
+    NotEquals,
+    MoreThanEquals,
+    LessThanEquals,
+    Assignment,
+    AssignAddition,
+    AssignSubtraction,
+    AssignMultiplication,
+    AssignDivision,
+    AssignModulo,
+    AssignBitwiseAnd,
+    AssignBitwiseOr,
+    AssignBitwiseXor,
+    AssignBitShiftLeft,
+    AssignBitShiftRight,
+    LogicNot,
+    LogicAnd,
+    LogicOr,
+    LogicXor,
+    AssignLogicNot,
+    AssignLogicAnd,
+    AssignLogicOr,
+    AssignLogicXor,
+    PostIncrement,
+    PostDecrement,
+    PreIncrement,
+    PreDecrement,
+    FieldAccess,
+    FunctionCall,
+}
+
+impl Operation {
+    pub fn is_assignment(&self) -> bool {
+        match self {
+            Operation::Assignment
+            | Operation::AssignAddition
+            | Operation::AssignSubtraction
+            | Operation::AssignMultiplication
+            | Operation::AssignDivision
+            | Operation::AssignModulo
+            | Operation::AssignBitwiseAnd
+            | Operation::AssignBitwiseOr
+            | Operation::AssignBitwiseXor
+            | Operation::AssignBitShiftLeft
+            | Operation::AssignBitShiftRight
+            | Operation::AssignLogicNot
+            | Operation::AssignLogicAnd
+            | Operation::AssignLogicOr
+            | Operation::AssignLogicXor => true,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Node<'a> {
     Block(Block<'a>),
-    FunctionCall(&'a str, Vec<Node<'a>>),
     TempOp(&'a str),
-    BinaryOp(&'a str, Box<Node<'a>>, Box<Node<'a>>),
-    UnaryOp(&'a str, Box<Node<'a>>),
+    BinaryOp(Operation, Box<Node<'a>>, Box<Node<'a>>),
+    LeftUnaryOp(Operation, Box<Node<'a>>),
+    RightUnaryOp(Operation, Box<Node<'a>>),
     Integer(i128, ValueType<'a>), // like 5 or 0x3
     Float(f64, ValueType<'a>),    // like 5.0
     String(&'a str, usize),       // raw strings, and their type
-    Char(&'a str),         // chars
+    Char(&'a str),                // chars
     Identifier(&'a str), //identifiers like custom types, method and variable names or anything unknown
     Constant(Constant),  //constants like true, false and null
     Default,
+    Terminator,
+    Primitive(ValueType<'a>),
+    While(Box<Node<'a>>, Box<Node<'a>>),
+    For(Box<Node<'a>>, Box<Node<'a>>),
+    If(Box<Node<'a>>,  Box<Node<'a>>),
+    Else(Box<Node<'a>>),
+    ArgumentSeparator,
+    Arguments(Vec<Node<'a>>),
 }
 
-impl Node<'_>{
-    pub fn is_temp_op(&self) -> bool {
-        if let Node::TempOp(..) = self { true }
-        else { false }
+impl<'a> Node<'a> {
+
+
+
+    pub fn binary_op(op: Operation) -> Node<'a>{
+        BinaryOp(op, Node::Default.boxed(), Node::Default.boxed())
     }
-    pub fn is_value(&self) -> bool {
-        !self.is_temp_op()
+    pub fn give_left(&mut self, node: Node<'a>){
+        if self.left_available(){
+            match self{
+                Node::RightUnaryOp(_,a) |
+                Node::BinaryOp(_, a, _) => {*a = node.boxed()}
+                _ => ()
+            }
+        }
+    }
+    pub fn give_right(&mut self, node: Node<'a>){
+        if self.right_available(){
+            match self{
+                Node::LeftUnaryOp(_,a) |
+                Node::BinaryOp(_, _, a) => {*a = node.boxed()}
+                _ => ()
+            }
+        }
+    }
+    pub fn operation(&self) -> Option<Operation> {
+        match self{
+            Node::BinaryOp(op, ..) |
+            Node::LeftUnaryOp(op, ..) |
+            Node::RightUnaryOp(op,..) => Some(*op),
+            _ => None,
+        }
+    }
+    pub fn is_full(&self) -> bool{
+        !(self.left_available() || self.right_available())
+    }
+    pub fn right_available(&self) -> bool {
+        match self{
+            Node::BinaryOp(_, _, a) | Node::LeftUnaryOp(_, a) => matches!(**a, Node::Default),
+            _ => false,
+        }
+    }
+    pub fn left_available(&self) -> bool {
+        match self{
+            Node::BinaryOp(_, a, _) | Node::RightUnaryOp(_, a) => matches!(**a, Node::Default),
+            _ => false,
+        }
+    }
+    pub fn boxed(self) -> Box<Self> {
+        Box::new(self)
+    }
+    pub fn is_temp(&self) -> bool {
+        if let Node::TempOp(..) = self {
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn determine_temp(
+        &self,
+        nodes: &Vec<Node<'a>>,
+        index: usize,
+        left: Option<&Node<'a>>,
+        binary: &HashMap<&str, Operation>,
+        left_unary: &HashMap<&str, Operation>,
+        right_unary: &HashMap<&str, Operation>,
+    ) -> Option<Node<'a>> {
+        if let Node::TempOp(string) = self {
+            let old_left = if index > 0 {
+                nodes.get(index - 1)
+            } else {
+                None
+            };
+            let right = nodes.get(index + 1);
+            let next_right = nodes.get(index + 2);
+            let right_valid = !right.is_some_temp();
+            let left_valid = !left.is_some_temp();
+            let old_left_valid = !old_left.is_some_temp();
+            let next_right_valid = !next_right.is_some_temp() || matches!(next_right, None);
+            return if old_left_valid && right_valid {
+                binary.binary_op(string)
+            } else if right_valid {
+                left_unary.left_unary_op(string)
+            } else if left_valid {
+                if right.is_some_temp() {
+                    if let Some(right) = right {
+                        if let Node::TempOp(right) = *right {
+                            if left_unary.contains_key(right) && next_right_valid {
+                                return binary.binary_op(string);
+                            }
+                        }
+                    }
+                }
+                right_unary.right_unary_op(string)
+            } else {
+                None
+            };
+        };
+        None
     }
 }
-impl Default for Node<'_>{
+
+trait OperationHashHelper<'a> {
+    fn binary_op(&self, key: &str) -> Option<Node<'a>>;
+    fn left_unary_op(&self, key: &str) -> Option<Node<'a>>;
+    fn right_unary_op(&self, key: &str) -> Option<Node<'a>>;
+}
+
+impl<'a> OperationHashHelper<'a> for HashMap<&str, Operation> {
+    fn binary_op(&self, key: &str) -> Option<Node<'a>> {
+        if let Some(a) = self.get(key) {
+            return Some(Node::BinaryOp(
+                *a,
+                Node::Default.boxed(),
+                Node::Default.boxed(),
+            ));
+        }
+        None
+    }
+
+    fn left_unary_op(&self, key: &str) -> Option<Node<'a>> {
+        if let Some(a) = self.get(key) {
+            return Some(Node::LeftUnaryOp(*a, Node::Default.boxed()));
+        }
+        None
+    }
+
+    fn right_unary_op(&self, key: &str) -> Option<Node<'a>> {
+        if let Some(a) = self.get(key) {
+            return Some(Node::RightUnaryOp(*a, Node::Default.boxed()));
+        }
+        None
+    }
+}
+
+trait SomeNode {
+    fn is_some_temp(&self) -> bool;
+    fn uncertain_precedence(&self, config: &Config) -> u8;
+}
+impl SomeNode for Option<&Node<'_>> {
+    fn is_some_temp(&self) -> bool {
+        if let Some(node) = self {
+            node.is_temp()
+        } else {
+            true
+        }
+    }
+    fn uncertain_precedence(&self, config: &Config) -> u8{
+        let Some(node) = self else { return 0 };
+        let Some(p) = node.operation() else { return 0 };
+        config.precedence_of(&p)
+    }
+}
+
+impl Default for Node<'_> {
     fn default() -> Self {
         Node::Default
     }
@@ -66,7 +409,7 @@ impl<'a> ClassDescription<'a> {
 }
 
 #[derive(Debug)]
-struct SemiDescription<'a>{
+struct SemiDescription<'a> {
     method: bool,
     name: &'a str,
     arguments: SmallVec<[(ValueType<'a>, &'a str); 16]>,
@@ -76,12 +419,12 @@ struct SemiDescription<'a>{
     finl: bool,
     statc: bool,
     generics: SmallVec<[ValueType<'a>; 16]>,
-    body: Node<'a>
+    body: Node<'a>,
 }
 
 impl<'a> SemiDescription<'a> {
     pub fn new() -> SemiDescription<'a> {
-        SemiDescription{
+        SemiDescription {
             method: false,
             name: "",
             typ: ValueType::Void,
@@ -95,19 +438,24 @@ impl<'a> SemiDescription<'a> {
         }
     }
     pub fn field(self) -> FieldDescription<'a> {
-        FieldDescription{
+        FieldDescription {
             name: self.name,
             typ: self.typ,
             abstrct: self.abstrct,
             public: self.public,
             statc: self.statc,
             finl: self.finl,
-            value: self.body
+            value: self.body,
         }
     }
 
-    pub fn method(self) -> MethodDescription<'a> {
-        MethodDescription{
+    pub fn method(mut self) -> MethodDescription<'a> {
+        if let Some(a) = self.arguments.last(){
+            if let &(ValueType::Void, "") = a {
+                self.arguments.pop();
+            }
+        }
+        MethodDescription {
             name: self.name,
             output: self.typ,
             abstrct: self.abstrct,
@@ -127,60 +475,55 @@ pub struct FieldDescription<'a> {
     public: bool,
     statc: bool,
     finl: bool,
-    value: Node<'a>
+    value: Node<'a>,
 }
 
 impl<'a> FieldDescription<'a> {
     pub fn new() -> FieldDescription<'a> {
-        FieldDescription{
+        FieldDescription {
             name: "",
-            typ:  ValueType::Void,
+            typ: ValueType::Void,
             abstrct: false,
             public: false,
             statc: false,
             finl: false,
-            value: Node::default()
+            value: Node::default(),
         }
     }
 }
 
 impl<'a> MethodDescription<'a> {
     pub fn new() -> MethodDescription<'a> {
-        MethodDescription{
+        MethodDescription {
             name: "",
-            output:  ValueType::Void,
+            output: ValueType::Void,
             abstrct: false,
             public: false,
             statc: false,
             arguments: Default::default(),
             generics: Default::default(),
-            body: Node::default()
+            body: Node::default(),
         }
     }
 }
 #[derive(Default, Debug)]
 pub struct MethodDescription<'a> {
     name: &'a str,
-    arguments: SmallVec<[(ValueType<'a>, &'a str); 16]>,
+    pub arguments: SmallVec<[(ValueType<'a>, &'a str); 16]>,
     output: ValueType<'a>,
     abstrct: bool,
     public: bool,
     statc: bool,
     generics: SmallVec<[ValueType<'a>; 16]>,
-    body: Node<'a>
+    body: Node<'a>,
 }
 impl<'a> Parser<'a> {
     pub fn parse(&mut self) -> Vec<ClassDescription<'a>> {
         self.get_classes()
     }
-    fn peek(&self) -> Option<&Lexicon<'a>>{
-        let out = Some(self.source.get(self.index)?);
-        println!("{out:?}");
-        out
-    }
+
     fn next_token(&mut self) -> Option<&Lexicon<'a>> {
         let out = Some(self.source.get(self.index)?);
-        println!("{out:?}");
         self.index += 1;
         out
     }
@@ -204,7 +547,11 @@ impl<'a> Parser<'a> {
                             ))
                         }
                         self.depth += 1;
-                        self.put_methods_fields(current.name, &mut current.methods, &mut current.fields);
+                        self.put_methods_fields(
+                            current.name,
+                            &mut current.methods,
+                            &mut current.fields,
+                        );
                         out.push(current);
                         current = ClassDescription::new();
                     }
@@ -212,7 +559,7 @@ impl<'a> Parser<'a> {
                     Abstract => current.abstrct = true,
                     Static => current.finl = true,
                     Final => current.finl = true,
-                    _ => Global::error(format_args!("unexpected token: \"{}\"", token.text)),
+                    _ => Global::error(format_args!("p1 unexpected token: \"{}\"", token.text)),
                 }
             } else if let Identifier(name) = token.value {
                 current.name = name;
@@ -226,71 +573,92 @@ impl<'a> Parser<'a> {
         class_name: &'a str,
         methods: &mut Vec<MethodDescription<'a>>,
         fields: &mut Vec<FieldDescription<'a>>,
-    ){
+    ) {
         let mut type_found = false;
         let mut current = SemiDescription::new();
         while let Some(token) = self.next_token() {
             match token.value {
+                Keyword(EnterScope) => {
+                    self.parse_block(&mut current.body);
+                }
                 Keyword(a) => match a {
                     ExitScope => return,
-                    Public => {current.public = true;}
-                    Private => {current.public = false;}
-                    Abstract => {current.abstrct = true;}
-                    Final => {current.finl = true;}
-                    Static => {current.statc = true;}
-                    _ => Global::error(format_args!("unexpected token \"{}\"",token.text))
+                    Public => {
+                        current.public = true;
+                    }
+                    Private => {
+                        current.public = false;
+                    }
+                    Abstract => {
+                        current.abstrct = true;
+                    }
+                    Final => {
+                        current.finl = true;
+                    }
+                    Static => {
+                        current.statc = true;
+                    }
+                    _ => Global::error(format_args!("p2 unexpected token \"{}\"", token.text)),
                 },
                 Primitive(typ) => {
-                    if type_found {Global::error(format_args!("unexpected token \"{}\"",token.text))}
+                    if type_found {
+                        Global::error(format_args!("p3 unexpected token \"{}\"", token.text))
+                    }
                     type_found = true;
                     current.typ = typ;
                 }
                 Identifier(text) => {
+                    println!("IDENTIFIER: {}", text);
                     if !type_found {
                         type_found = true;
                         current.typ = ValueType::Pointer(text);
                     } else {
                         current.name = text;
                     }
-                },
+                }
                 SyntaxSymbol("=") => self.parse_expression(&mut current.body),
                 SyntaxSymbol(":") => type_found = false,
                 SyntaxSymbol("(") => {
                     current.method = true;
                     current.arguments = self.parse_arguments();
-                    if !current.statc{current.arguments.insert(0,(ValueType::Pointer(class_name),"this"))}
-                    type_found = false;
-                    methods.push(current.method());
-                    current = SemiDescription::new();
+                    if !current.statc {
+                        current
+                            .arguments
+                            .insert(0, (ValueType::Pointer(class_name), "this"))
+                    }
+                    type_found = true;
+
                 }
-                SyntaxSymbol("{") => {
-                    self.parse_block(&mut current.body);
-                }
+
                 SyntaxSymbol(";") => {
-                    if !current.method{
+                    println!("current {current:?}");
+                    if !current.method {
                         fields.push(current.field());
+                    } else {
+                        methods.push(current.method());
                     }
                     type_found = false;
                     current = SemiDescription::new();
+
                 }
                 _ => (),
             }
         }
     }
 
-    fn parse_arguments(&mut self) -> SmallVec<[(ValueType<'a>, &'a str); 16]>{
-
+    fn parse_arguments(&mut self) -> SmallVec<[(ValueType<'a>, &'a str); 16]> {
         let mut out = SmallVec::new();
         let mut current = (ValueType::Void, "");
         let mut type_found: bool = false;
 
         while let Some(token) = self.next_token() {
-            match token.value{
+            match token.value {
                 Primitive(typ) => {
-                    if type_found {Global::error(format_args!("unexpected token \"{}\"",token.text))}
+                    if type_found {
+                        Global::error(format_args!("p4 unexpected token \"{}\"", token.text))
+                    }
                     current.0 = typ;
                     type_found = true;
-
                 }
                 Identifier(text) => {
                     if !type_found {
@@ -298,10 +666,10 @@ impl<'a> Parser<'a> {
                         current.0 = ValueType::Pointer(text);
                     } else {
                         current.1 = text;
-                    }},
+                    }
+                }
                 SyntaxSymbol(":") => type_found = false,
                 SyntaxSymbol(")") => {
-
                     out.push(current);
                     return out;
                 }
@@ -310,55 +678,162 @@ impl<'a> Parser<'a> {
                     out.push(current);
                     current = (ValueType::Void, "");
                 }
-                _ => (Global::error(format_args!("unexpected token \"{}\"", token.text)))
+                _ => (Global::error(format_args!("p5 unexpected token \"{}\"", token.text))),
             }
         }
         out
     }
 
-    fn parse_expression(&mut self, node: &mut Node){
-        let mut first_sweep: Vec<Node> = Vec::new();
-
+    fn parse_expression(&mut self, node: &mut Node<'a>) {
+        self.expr_nodes(node, false);
     }
 
-    fn raw_expr_nodes(&mut self) -> Vec<Node>{
+    fn filled(nodes: &Vec<Node>) -> bool {
+        let mut out = true;
+        for n in nodes{
+            out &= n.is_full()
+        }
+        out
+    }
+
+    fn recursive_fitting(&mut self, nodes: Vec<Node<'a>>, node: &mut Node<'a>, in_block: bool) -> Vec<Node<'a>> {
+        let mut out = nodes.clone();
+        let mut eliminated: Vec<usize> = Vec::new();
+
+        let mut left = None;
+        for i in 0..nodes.len() {
+            let right = nodes.get(i+1);
+            let node = nodes.get(i).unwrap();
+            if node.is_full(){
+                let left_p = left.uncertain_precedence(self.config);
+                let right_p = right.uncertain_precedence(self.config);
+                if right_p > left_p {
+                    if let Some(right) = right{
+                        if right.left_available(){
+                            out.get_mut(i+1).unwrap().give_left(node.clone());
+                            eliminated.push(i);
+                        }
+                    }
+                } else {
+                    if let Some(left) = left{
+                        if left.right_available(){
+                            out.get_mut(i-1).unwrap().give_right(node.clone());
+                            eliminated.push(i);
+                        }
+                    }
+                }
+            }
+            left = nodes.get(i);
+        }
+
+        let mut c = 0;
+        for us in eliminated{
+            out.remove(us - c);
+            c += 1;
+        }
+
+        if !Self::filled(&out) {
+            println!("Looping {out:?}");
+            self.recursive_fitting(out, node, in_block)
+        } else {
+            if in_block {
+                *node = Block::new_node(out.clone())
+            } else {
+                if out.len() == 1{
+                    *node = out.first().unwrap().clone();
+                } else {
+                    *node = Node::Arguments(out.clone());
+                }
+
+            }
+            out
+        }
+    }
+
+    fn resolve_temps(&mut self, nodes: Vec<Node<'a>>, node: &mut Node<'a>, in_block: bool) -> Vec<Node<'a>> {
+        let mut out: Vec<Node<'a>> = Vec::new();
+        let mut index: usize = 0;
+        let mut last: Option<&Node<'a>> = None;
+        for n in &nodes {
+            if let Node::TempOp(..) = n {
+                if let Some(n) = n.determine_temp(
+                    &nodes,
+                    index,
+                    last,
+                    &self.config.binary_ops,
+                    &self.config.left_unary_ops,
+                    &self.config.right_unary_ops,
+                ) {
+                    out.push(n.clone());
+                } else {
+                    Global::error(format_args!(
+                        "temp expression failed to determine temp operator {:?}",
+                        n
+                    ));
+                }
+            } else {
+                out.push(n.clone());
+            }
+            index += 1;
+            last = out.last();
+        }
+        self.recursive_fitting(out, node, in_block)
+    }
+
+    fn expr_nodes(&mut self, node: &mut Node<'a>, in_block: bool) -> Vec<Node> {
         let mut out = Vec::new();
-        while let Some(token) = self.next_token() {
-            match token.value{
-                SyntaxSymbol("{") => {
+        'm: while let Some(token) = self.next_token() {
+            match token.value {
+                Keyword(EnterScope) => {
+                    print!("block");
                     let mut node = Node::default();
                     self.parse_block(&mut node);
                     out.push(node);
                 }
+                Keyword(ExitScope) => {
+                    break 'm;
+                }
                 SyntaxSymbol("(") => {
                     let mut node = Node::default();
                     self.parse_expression(&mut node);
+                    if let Some(last) = out.last(){
+                        println!("{:?}", last);
+                        if let Node::Identifier(ident) = last{
+                            out.push(Node::binary_op(FunctionCall))
+                        }
+                    }
                     out.push(node);
                 }
                 SyntaxSymbol(")") => {
-                    return out;
+                    break 'm;
+                }
+                SyntaxSymbol(",") => {
+                    println!("ARG SEP");
+                    out.push(Node::ArgumentSeparator);
                 }
                 SyntaxSymbol(";") => {
-                    self.index -= 1;
-                    return out;
+                    if in_block{
+                        out.push(Node::Terminator);
+                    } else {
+                        self.index -= 1;
+                        break 'm;
+                    }
                 }
-                SyntaxSymbol(a) => {
-                    out.push(Node::TempOp(a))
-                }
+                SyntaxSymbol(a) => out.push(Node::TempOp(a)),
                 a => {
                     if let Some(a) = a.to_node() {
                         out.push(a)
                     } else {
-                        Global::error(format_args!("unexpected token \"{}\"", token.text))
+                        Global::error(format_args!("p6 unexpected token \"{}\"", token.text))
                     }
                 }
             }
         }
-        out
+        self.resolve_temps(out, node, in_block)
     }
 
-    fn parse_block(&mut self, node: &mut Node){
-
+    fn parse_block(&mut self, node: &mut Node<'a>) {
+        self.expr_nodes(node, true);
     }
 }
 
