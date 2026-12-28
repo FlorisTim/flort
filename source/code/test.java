@@ -1,1 +1,1 @@
-class One { int a = { DiddyBludClass < Class2 < Class2 > , int > a = 5 + 2 } ; }
+class One { int a = { HashMap < a < Class2 > , int > a = - ( int a , int b ) -> { a + b } ( 1 , 2 ) } ; }

@@ -640,7 +640,6 @@ impl<'a> Parser<'a> {
                     typ = t.clone();
                 }
                 Identifier(t) => {
-                    println!("ident {t}");
                     text = t;
                     match typ {
                         Pointer(_) => {typ = Pointer(text)}
