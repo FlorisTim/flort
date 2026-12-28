@@ -10,6 +10,8 @@ use std::fmt::Debug;
 use crate::parser::Node::BinaryOp;
 use crate::parser::Operation::FunctionCall;
 use crate::lexer::DN;
+use crate::lexer::ValueType::{Pointer, PointerWithGenerics};
+
 pub struct Parser<'a> {
     config: &'a Config<'a>,
     source: Vec<Lexicon<'a>>,
@@ -260,6 +262,7 @@ pub enum Node<'a> {
     ArgumentSeparator,
     Return,
     Arguments(Vec<Node<'a>>),
+    GenericTemplate(Vec<&'a str>),
 }
 
 impl<'a> Node<'a> {
@@ -361,10 +364,8 @@ impl<'a> Node<'a> {
     ) -> Option<Node<'a>> {
         if let Node::TempOp(string) = self {
             let old_left = if index > 0 {
-                println!("{:?}", nodes.get(index - 1));
                 nodes.get(index - 1)
             } else {
-                println!("context: {left:?} {self:?}");
                 None
             };
             let right = nodes.get(index + 1);
@@ -389,11 +390,9 @@ impl<'a> Node<'a> {
                 }
                 right_unary.right_unary_op(string)
             } else {
-                println!("context: {left:?} {self:?} {right:?} {next_right:?}");
                 None
             };
         };
-        println!("context: {left:?} {self:?}");
         None
     }
 }
@@ -583,12 +582,136 @@ pub struct MethodDescription<'a> {
 }
 impl<'a> Parser<'a> {
     pub fn parse(&mut self) -> Vec<ClassDescription<'a>> {
+        self.resolve_types();
+        self.index = 0;
         self.get_classes()
     }
+
+    fn resolve_types(&mut self) {
+        let mut out = Vec::new();
+        self.index = 0;
+        let mut terminated: bool = true;
+        while let Some(token) = self.next_token(){
+            let clone = token.clone();
+            match token.value {
+                SyntaxSymbol(";") |
+                Keyword(ExitScope) |
+                Keyword(EnterScope) => terminated = true,
+                Keyword(Class) => terminated = false,
+                _ => {}
+            }
+            if let Identifier(text) = token.value {
+                if terminated{
+                    let assignment = self.peek_assignment();
+
+                    if assignment {
+                        terminated = false;
+                        let mut token = clone;
+
+                        let mut pointer = Pointer(text);
+                        if let Some(lexicon) = self.peek(){
+                            if let SyntaxSymbol("<") = lexicon.value{
+                                self.index += 1;
+                                let a = self.parse_generics();
+                                pointer = PointerWithGenerics(text, a);
+                            }
+                        }
+
+                        token.value = Primitive(pointer);
+                        out.push(token);
+                        continue;
+                    }
+                }
+            }
+            out.push(clone);
+        }
+
+        self.source = out;
+    }
+
+    fn parse_generics(&mut self) -> Vec<ValueType<'a>> {
+        let mut out: Vec<ValueType<'a>> = Vec::new();
+        let mut text = "";
+        let mut typ = Pointer(text);
+
+        'm: while let Some(token) = self.next_token(){
+            match &token.value{
+                Primitive(t) => {
+                    typ = t.clone();
+                }
+                Identifier(t) => {
+                    println!("ident {t}");
+                    text = t;
+                    match typ {
+                        Pointer(_) => {typ = Pointer(text)}
+                        PointerWithGenerics(_,b) => {typ = PointerWithGenerics(text,b)}
+                        _ => ()
+                    }
+                }
+                SyntaxSymbol("<") => {
+                    typ = PointerWithGenerics(text, self.parse_generics());
+                }
+                SyntaxSymbol(",") => {
+                    out.push(typ.clone())
+                }
+                SyntaxSymbol(">") => {
+                    out.push(typ.clone());
+                    break 'm
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn peek_assignment(&mut self) -> bool {
+        let index = self.index;
+        let mut ident_count = 0u8;
+        let mut depth = 0usize;
+        let mut steps = 0u8;
+        while let Some(token) = self.next_token() {
+            if let SyntaxSymbol("<") = token.value {
+                depth += 1;
+            }
+            if let SyntaxSymbol(">") = token.value {
+                if depth == 0 {
+                    Global::error(format_args!("unexpected token \"{}\" from {} to {}", token.text, token.index_start, token.index_end));
+                }
+                depth -= 1;
+            }
+            if depth == 0 {
+                if let Identifier(..) = token.value {
+                    ident_count += 1;
+                }
+                steps += 1;
+                if let SyntaxSymbol(a) = token.value {
+                    let op = self.config.binary_ops.get(a);
+                    if let Some(Operation::Assignment) = op{
+                        self.index = index;
+                        return if ident_count == 1 {true} else {false};
+                    }
+                    continue;
+                }
+                if steps > 4 || ident_count > 2 {
+                    self.index = index;
+                    return false;
+                }
+            }
+
+        }
+        self.index = index;
+        false
+    }
+
+
 
     fn next_token(&mut self) -> Option<&Lexicon<'a>> {
         let out = Some(self.source.get(self.index)?);
         self.index += 1;
+        out
+    }
+    fn peek(& self) -> Option<&Lexicon<'a>> {
+        let out = Some(self.source.get(self.index)?);
         out
     }
     fn get_classes(&mut self) -> Vec<ClassDescription<'a>> {
@@ -641,7 +764,7 @@ impl<'a> Parser<'a> {
         let mut type_found = false;
         let mut current = SemiDescription::new();
         while let Some(token) = self.next_token() {
-            match token.value {
+            match &token.value {
                 Keyword(EnterScope) => {
                     self.parse_block(&mut current.body);
                 }
@@ -669,7 +792,7 @@ impl<'a> Parser<'a> {
                         Global::error(format_args!("p3 unexpected token \"{}\"", token.text))
                     }
                     type_found = true;
-                    current.typ = typ;
+                    current.typ = typ.clone();
                 }
                 Identifier(text) => {
                     if !type_found {
@@ -694,7 +817,6 @@ impl<'a> Parser<'a> {
                 }
 
                 SyntaxSymbol(";") => {
-                    println!("current {current:?}");
                     if !current.method {
                         fields.push(current.field());
                     } else {
@@ -715,12 +837,12 @@ impl<'a> Parser<'a> {
         let mut type_found: bool = false;
 
         while let Some(token) = self.next_token() {
-            match token.value {
+            match &token.value {
                 Primitive(typ) => {
                     if type_found {
                         Global::error(format_args!("p4 unexpected token \"{}\"", token.text))
                     }
-                    current.0 = typ;
+                    current.0 = typ.clone();
                     type_found = true;
                 }
                 Identifier(text) => {
@@ -788,11 +910,8 @@ impl<'a> Parser<'a> {
                                 eliminated.push(i);
                                 continue;
                             }
-                            println!("both unavailable");
                         }
                     }
-                } else {
-                    println!("t: {}",left_p+right_p);
                 }
 
                 if right_p > left_p {
@@ -820,14 +939,6 @@ impl<'a> Parser<'a> {
         }
 
         if !Self::filled(&out) {
-            println!();
-            println!("--");
-            for n in &out{
-                n.draw_tree_depth(2);
-            }
-            println!("--");
-            println!();
-
             self.recursive_fitting(out, node, in_block)
         } else {
             if in_block{
@@ -877,7 +988,7 @@ impl<'a> Parser<'a> {
     fn expr_nodes(&mut self, node: &mut Node<'a>, in_block: bool) -> Vec<Node> {
         let mut out = Vec::new();
         'm: while let Some(token) = self.next_token() {
-            match token.value {
+            match &token.value {
                 Keyword(Else) => {
                     if let Some(a) = self.next_token() {
                         if let Keyword(If) = a.value{
@@ -902,7 +1013,6 @@ impl<'a> Parser<'a> {
                     let mut node = Node::default();
                     self.parse_expression(&mut node);
                     if let Some(last) = out.last(){
-                        println!("{:?}", last);
                         if !last.is_temp(){
                             out.push(Node::binary_op(FunctionCall))
                         }
@@ -913,7 +1023,6 @@ impl<'a> Parser<'a> {
                     break 'm;
                 }
                 SyntaxSymbol(",") => {
-                    println!("ARG SEP");
                     out.push(Node::ArgumentSeparator);
                 }
                 SyntaxSymbol(";") => {

@@ -1,9 +1,11 @@
 use crate::compiler_config::{Config, Global};
 use crate::lexer::LexerType::*;
 use crate::lexer::ValueType::*;
-use num_traits::Num;
-use std::fmt::Debug;
 use crate::parser::Node;
+use num_traits::Num;
+use smallvec::SmallVec;
+use std::fmt::Debug;
+use toml::Value;
 
 #[derive(Debug, Copy, Clone)]
 pub enum Constant {
@@ -11,10 +13,14 @@ pub enum Constant {
     False,
     Null,
     Undefined,
-    Default
+    Default,
 }
 
-#[derive(Debug, Copy, Clone, Default)]
+
+
+
+
+#[derive(Debug,  Clone, Default)]
 pub enum ValueType<'a> {
     U8,
     U16,
@@ -31,8 +37,10 @@ pub enum ValueType<'a> {
     Bool,
     String,
     Char,
-    #[default] Void,
+    #[default]
+    Void,
     Pointer(&'a str),
+    PointerWithGenerics(&'a str, Vec<ValueType<'a>>),
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -65,39 +73,39 @@ impl ValueType<'_> {
 
 pub const DN: Node = Node::Default;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug,  Clone)]
 pub enum LexerType<'a> {
     Keyword(Keyword),             // like if and class and else and let
     Integer(i128, ValueType<'a>), // like 5 or 0x3
     Float(f64, ValueType<'a>),    // like 5.0
     String(&'a str, usize),       // raw strings, and their type
-    Char(&'a str),         // chars
+    Char(&'a str),                // chars
     Identifier(&'a str), //identifiers like custom types, method and variable names or anything unknown
     Constant(Constant),  //constants like true, false and null
     SyntaxSymbol(&'a str), //like + or - or *, only a str because the examples listed can all be unary too.. so not determining the meaning here.
     Primitive(ValueType<'a>),
+    GenericTemplate(&'a [&'a str]),
 }
 
 impl<'a> LexerType<'a> {
-    pub fn to_node(&self) -> Option<Node<'a>>{
-
+    pub fn to_node(&self) -> Option<Node<'a>> {
         match self {
-            Integer(a,b) => Some(Node::Integer(*a,*b)) ,
-            Float(a,b) => Some(Node::Float(*a,*b)) ,
-            LexerType::String(a,b) => Some(Node::String(*a,*b)) ,
-            LexerType::Char(a) => Some(Node::Char(*a)) ,
-            Identifier(a) => Some(Node::Identifier(*a)) ,
-            Constant(a) => Some(Node::Constant(*a)) ,
-            Primitive(a) => Some(Node::Primitive(*a)) ,
-            Keyword(a) => match a{
+            Integer(a, b) => Some(Node::Integer(*a, b.clone())),
+            Float(a, b) => Some(Node::Float(*a, b.clone())),
+            LexerType::String(a, b) => Some(Node::String(*a, *b)),
+            LexerType::Char(a) => Some(Node::Char(*a)),
+            Identifier(a) => Some(Node::Identifier(*a)),
+            Constant(a) => Some(Node::Constant(*a)),
+            Primitive(a) => Some(Node::Primitive(a.clone())),
+            Keyword(a) => match a {
                 Keyword::If => Some(Node::If(DN.boxed(), DN.boxed())),
                 Keyword::Else => Some(Node::Else(DN.boxed())),
                 Keyword::While => Some(Node::While(DN.boxed(), DN.boxed())),
                 Keyword::For => Some(Node::While(DN.boxed(), DN.boxed())),
                 Keyword::Return => Some(Node::Return),
-                _ => None
+                _ => None,
             },
-            _ => None
+            _ => None,
         }
     }
 }
@@ -110,7 +118,7 @@ enum ReadMode {
     Syntax,        // for the syntax chars
 }
 
-#[derive(Debug)]
+#[derive(Debug,  Clone)]
 pub struct Lexicon<'a> {
     pub value: LexerType<'a>,
     pub text: &'a str,
@@ -170,11 +178,11 @@ impl<'a> Lexer<'a> {
         let mut out: Option<LexerType> = None;
         let int = i128::from_str_radix(test, base.1);
         if let Ok(int) = int {
-            out = Some(Integer(int, *typ.1));
+            out = Some(Integer(int, typ.1.clone()));
         } else if let Err(e) = int {
             let float = f64::from_str_radix(test, base.1);
             if let Ok(float) = float {
-                out = Some(Float(float, *typ.1));
+                out = Some(Float(float, typ.1.clone()));
             }
         }
         out
@@ -189,7 +197,7 @@ impl<'a> Lexer<'a> {
         } else if let Some(test) = self.config.constants.get(test) {
             Constant(*test)
         } else if let Some(test) = self.config.types.get(test) {
-            Primitive(*test)
+            Primitive(test.clone())
         } else {
             Identifier(test)
         }
@@ -258,7 +266,11 @@ impl<'a> Lexer<'a> {
             }
 
             self.view = &self.source[self.view_start..self.view_end].trim();
-            self.next_view = if self.view_end + 1 > self.source.len() {self.view} else {&self.source[self.view_start..self.view_end+1].trim()};
+            self.next_view = if self.view_end + 1 > self.source.len() {
+                self.view
+            } else {
+                &self.source[self.view_start..self.view_end + 1].trim()
+            };
         }
         self.emit();
 
@@ -306,5 +318,4 @@ impl<'a> Lexer<'a> {
             self.lex_mode = ReadMode::Syntax;
         }
     }
-    
 }

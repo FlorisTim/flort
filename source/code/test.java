@@ -1,1 +1,1 @@
-class One { int a = a ( ) ( ) ; }
+class One { int a = { DiddyBludClass < Class2 < Class2 > , int > a = 5 + 2 } ; }

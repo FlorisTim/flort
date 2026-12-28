@@ -61,7 +61,9 @@ impl<'a> Config<'a> {
                 ("void", Void),
             ]),
             precedence: HashMap::from([
-                (FieldAccess, 30),
+                (FunctionCall, 30),
+                (Lambda, 30),
+                (FieldAccess, 29),
                 (PostDecrement, 28),
                 (PostIncrement, 28),
                 (PreDecrement, 28),
@@ -93,8 +95,8 @@ impl<'a> Config<'a> {
                 (LogicXor, 10),
                 (LogicOr, 8),
                 (Assignment, 6),
-                (FunctionCall, 5),
-                (Lambda, 5),
+
+
             ]),
             binary_ops: HashMap::from([
                 ("..", Range),
