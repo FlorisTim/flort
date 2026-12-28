@@ -1,7 +1,7 @@
 use crate::compiler_config::{Config, Global};
 use crate::lexer::Keyword::*;
 use crate::lexer::LexerType::*;
-use crate::lexer::{Constant, LexerType};
+use crate::lexer::{Constant};
 use crate::lexer::{Lexicon, ValueType};
 use smallvec::SmallVec;
 use std::collections::HashMap;
@@ -9,7 +9,7 @@ use std::default::Default;
 use std::fmt::Debug;
 use crate::parser::Node::BinaryOp;
 use crate::parser::Operation::FunctionCall;
-
+use crate::lexer::DN;
 pub struct Parser<'a> {
     config: &'a Config<'a>,
     source: Vec<Lexicon<'a>>,
@@ -106,11 +106,38 @@ impl DrawTree for Node<'_>{
                 }
             }
             Node::ArgumentSeparator => {
+                print!("{}", "|   ".repeat(depth));
+                println!();
+            }
+            Node::Elif(a,b) => {
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> Else If");
+                a.draw_tree_depth(depth+1);
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> Then");
+                b.draw_tree_depth(depth+1);
+            }
+            Node::If(a,b) => {
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> If");
+                a.draw_tree_depth(depth+1);
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> Then");
+                b.draw_tree_depth(depth+1);
+            }
+            Node::Else(a) => {
+                print!("{}", "|   ".repeat(depth-1));
+                println!("|-> Else");
+                a.draw_tree_depth(depth+1);
             }
             Node::Block(block) => {
+                print!("{}", "|   ".repeat(depth-1));
+                println!("{}","{");
                 for ex in &block.nodes{
                     ex.draw_tree_depth(depth);
                 }
+                print!("{}", "|   ".repeat(depth-1));
+                println!("{}","}");
             }
             a => {
                 print!("{}", "|   ".repeat(depth-1));
@@ -182,6 +209,8 @@ pub enum Operation {
     PreDecrement,
     FieldAccess,
     FunctionCall,
+    Range,
+    Lambda
 }
 
 impl Operation {
@@ -227,14 +256,26 @@ pub enum Node<'a> {
     For(Box<Node<'a>>, Box<Node<'a>>),
     If(Box<Node<'a>>,  Box<Node<'a>>),
     Else(Box<Node<'a>>),
+    Elif(Box<Node<'a>>, Box<Node<'a>>),
     ArgumentSeparator,
+    Return,
     Arguments(Vec<Node<'a>>),
 }
 
 impl<'a> Node<'a> {
-
-
-
+    pub fn is_keyword(&self) -> bool{
+        match self{
+            Node::If(..) |
+            Node::While(..) |
+            Node::For(..) |
+            Node::Else(..) => true,
+            Node::Elif(..) => true,
+            Node::Terminator => true,
+            Node::Return => true,
+            Node::ArgumentSeparator => true,
+            _ => false
+        }
+    }
     pub fn binary_op(op: Operation) -> Node<'a>{
         BinaryOp(op, Node::Default.boxed(), Node::Default.boxed())
     }
@@ -242,6 +283,11 @@ impl<'a> Node<'a> {
         if self.left_available(){
             match self{
                 Node::RightUnaryOp(_,a) |
+                Node::If(a,_) |
+                Node::Elif(a,_) |
+                Node::While(a, _) |
+                Node::For(a, _) |
+                Node::Else(a) |
                 Node::BinaryOp(_, a, _) => {*a = node.boxed()}
                 _ => ()
             }
@@ -251,6 +297,10 @@ impl<'a> Node<'a> {
         if self.right_available(){
             match self{
                 Node::LeftUnaryOp(_,a) |
+                Node::If(_,a) |
+                Node::Elif(_,a) |
+                Node::While(_, a) |
+                Node::For(_, a) |
                 Node::BinaryOp(_, _, a) => {*a = node.boxed()}
                 _ => ()
             }
@@ -269,13 +319,24 @@ impl<'a> Node<'a> {
     }
     pub fn right_available(&self) -> bool {
         match self{
-            Node::BinaryOp(_, _, a) | Node::LeftUnaryOp(_, a) => matches!(**a, Node::Default),
+            BinaryOp(_, _, a) |
+            Node::If(_, a) |
+            Node::Elif(_, a) |
+            Node::While(_, a) |
+            Node::For(_, a) |
+            Node::LeftUnaryOp(_, a) => matches!(**a, Node::Default),
             _ => false,
         }
     }
     pub fn left_available(&self) -> bool {
         match self{
-            Node::BinaryOp(_, a, _) | Node::RightUnaryOp(_, a) => matches!(**a, Node::Default),
+            BinaryOp(_, a, _) |
+            Node::If(a, _) |
+            Node::Elif(a, _) |
+            Node::While(a, _) |
+            Node::For(a, _) |
+            Node::Else(a) |
+            Node::RightUnaryOp(_, a) => matches!(**a, Node::Default),
             _ => false,
         }
     }
@@ -283,10 +344,9 @@ impl<'a> Node<'a> {
         Box::new(self)
     }
     pub fn is_temp(&self) -> bool {
-        if let Node::TempOp(..) = self {
-            true
-        } else {
-            false
+        match self{
+            Node::TempOp(..) => true,
+            a => a.is_keyword()
         }
     }
 
@@ -301,8 +361,10 @@ impl<'a> Node<'a> {
     ) -> Option<Node<'a>> {
         if let Node::TempOp(string) = self {
             let old_left = if index > 0 {
+                println!("{:?}", nodes.get(index - 1));
                 nodes.get(index - 1)
             } else {
+                println!("context: {left:?} {self:?}");
                 None
             };
             let right = nodes.get(index + 1);
@@ -327,9 +389,11 @@ impl<'a> Node<'a> {
                 }
                 right_unary.right_unary_op(string)
             } else {
+                println!("context: {left:?} {self:?} {right:?} {next_right:?}");
                 None
             };
         };
+        println!("context: {left:?} {self:?}");
         None
     }
 }
@@ -382,7 +446,7 @@ impl SomeNode for Option<&Node<'_>> {
     fn uncertain_precedence(&self, config: &Config) -> u8{
         let Some(node) = self else { return 0 };
         let Some(p) = node.operation() else { return 0 };
-        config.precedence_of(&p)
+        if node.is_full() {0} else {config.precedence_of(&p)}
     }
 }
 
@@ -608,7 +672,6 @@ impl<'a> Parser<'a> {
                     current.typ = typ;
                 }
                 Identifier(text) => {
-                    println!("IDENTIFIER: {}", text);
                     if !type_found {
                         type_found = true;
                         current.typ = ValueType::Pointer(text);
@@ -699,14 +762,39 @@ impl<'a> Parser<'a> {
     fn recursive_fitting(&mut self, nodes: Vec<Node<'a>>, node: &mut Node<'a>, in_block: bool) -> Vec<Node<'a>> {
         let mut out = nodes.clone();
         let mut eliminated: Vec<usize> = Vec::new();
-
-        let mut left = None;
+        let mut left: Option<&Node> = None;
+        let mut far_left: Option<&Node>= None;
         for i in 0..nodes.len() {
+
+            left = if i > 0 {nodes.get(i-1)} else {None};
+            far_left = if i > 1 {out.get(i-2)} else {None};
+
             let right = nodes.get(i+1);
             let node = nodes.get(i).unwrap();
             if node.is_full(){
+
                 let left_p = left.uncertain_precedence(self.config);
                 let right_p = right.uncertain_precedence(self.config);
+
+                if left_p + right_p == 0{
+                    if let Some(left) = left {
+                        if left.is_keyword() {
+                            if left.left_available() {
+                                out.get_mut(i - 1).unwrap().give_left(node.clone());
+                                eliminated.push(i);
+                                continue;
+                            } else if left.right_available() {
+                                out.get_mut(i - 1).unwrap().give_right(node.clone());
+                                eliminated.push(i);
+                                continue;
+                            }
+                            println!("both unavailable");
+                        }
+                    }
+                } else {
+                    println!("t: {}",left_p+right_p);
+                }
+
                 if right_p > left_p {
                     if let Some(right) = right{
                         if right.left_available(){
@@ -723,7 +811,6 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            left = nodes.get(i);
         }
 
         let mut c = 0;
@@ -733,10 +820,17 @@ impl<'a> Parser<'a> {
         }
 
         if !Self::filled(&out) {
-            println!("Looping {out:?}");
+            println!();
+            println!("--");
+            for n in &out{
+                n.draw_tree_depth(2);
+            }
+            println!("--");
+            println!();
+
             self.recursive_fitting(out, node, in_block)
         } else {
-            if in_block {
+            if in_block{
                 *node = Block::new_node(out.clone())
             } else {
                 if out.len() == 1{
@@ -784,8 +878,19 @@ impl<'a> Parser<'a> {
         let mut out = Vec::new();
         'm: while let Some(token) = self.next_token() {
             match token.value {
+                Keyword(Else) => {
+                    if let Some(a) = self.next_token() {
+                        if let Keyword(If) = a.value{
+                            out.push(Node::Elif(DN.boxed(), DN.boxed()));
+                        } else {
+                            out.push(Node::Else(DN.boxed()));
+                            self.index -= 1;
+                        }
+                    } else {
+                        self.index -= 1;
+                    }
+                }
                 Keyword(EnterScope) => {
-                    print!("block");
                     let mut node = Node::default();
                     self.parse_block(&mut node);
                     out.push(node);
@@ -798,7 +903,7 @@ impl<'a> Parser<'a> {
                     self.parse_expression(&mut node);
                     if let Some(last) = out.last(){
                         println!("{:?}", last);
-                        if let Node::Identifier(ident) = last{
+                        if !last.is_temp(){
                             out.push(Node::binary_op(FunctionCall))
                         }
                     }

@@ -62,6 +62,9 @@ impl ValueType<'_> {
         }
     }
 }
+
+pub const DN: Node = Node::Default;
+
 #[derive(Debug, Copy, Clone)]
 pub enum LexerType<'a> {
     Keyword(Keyword),             // like if and class and else and let
@@ -77,14 +80,25 @@ pub enum LexerType<'a> {
 
 impl<'a> LexerType<'a> {
     pub fn to_node(&self) -> Option<Node<'a>>{
-        if let Integer(a,b) = self { Some(Node::Integer(*a,*b)) }
-        else if let Float(a, b) = self { Some(Node::Float(*a,*b)) }
-        else if let LexerType::String(a, b) = self { Some(Node::String(*a,*b)) }
-        else if let LexerType::Char(a) = self { Some(Node::Char(*a)) }
-        else if let Identifier(a) = self { Some(Node::Identifier(*a)) }
-        else if let Constant(a) = self { Some(Node::Constant(*a)) }
-        else if let Primitive(a) = self { Some(Node::Primitive(*a)) }
-        else { None }
+
+        match self {
+            Integer(a,b) => Some(Node::Integer(*a,*b)) ,
+            Float(a,b) => Some(Node::Float(*a,*b)) ,
+            LexerType::String(a,b) => Some(Node::String(*a,*b)) ,
+            LexerType::Char(a) => Some(Node::Char(*a)) ,
+            Identifier(a) => Some(Node::Identifier(*a)) ,
+            Constant(a) => Some(Node::Constant(*a)) ,
+            Primitive(a) => Some(Node::Primitive(*a)) ,
+            Keyword(a) => match a{
+                Keyword::If => Some(Node::If(DN.boxed(), DN.boxed())),
+                Keyword::Else => Some(Node::Else(DN.boxed())),
+                Keyword::While => Some(Node::While(DN.boxed(), DN.boxed())),
+                Keyword::For => Some(Node::While(DN.boxed(), DN.boxed())),
+                Keyword::Return => Some(Node::Return),
+                _ => None
+            },
+            _ => None
+        }
     }
 }
 
