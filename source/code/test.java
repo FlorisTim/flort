@@ -1,1 +1,1 @@
-class One { int a = { HashMap < a < Class2 > , int > a = - ( int a , int b ) -> { a + b } ( 1 , 2 ) } ; }
+class One { public int [ ] a ( ) { int a = 0 ; a [ 3 ] ; } ; }

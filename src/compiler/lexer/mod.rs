@@ -41,6 +41,7 @@ pub enum ValueType<'a> {
     Void,
     Pointer(&'a str),
     PointerWithGenerics(&'a str, Vec<ValueType<'a>>),
+    Array(Box<ValueType<'a>>),
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -96,7 +97,7 @@ impl<'a> LexerType<'a> {
             LexerType::Char(a) => Some(Node::Char(*a)),
             Identifier(a) => Some(Node::Identifier(*a)),
             Constant(a) => Some(Node::Constant(*a)),
-            Primitive(a) => Some(Node::Primitive(a.clone())),
+            Primitive(a) => Some(Node::Type(a.clone())),
             Keyword(a) => match a {
                 Keyword::If => Some(Node::If(DN.boxed(), DN.boxed())),
                 Keyword::Else => Some(Node::Else(DN.boxed())),

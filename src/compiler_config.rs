@@ -62,6 +62,7 @@ impl<'a> Config<'a> {
             ]),
             precedence: HashMap::from([
                 (FunctionCall, 30),
+                (Index, 30),
                 (Lambda, 30),
                 (FieldAccess, 29),
                 (PostDecrement, 28),

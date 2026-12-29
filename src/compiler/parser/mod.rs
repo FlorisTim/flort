@@ -1,16 +1,16 @@
 use crate::compiler_config::{Config, Global};
+use crate::lexer::Constant;
+use crate::lexer::DN;
 use crate::lexer::Keyword::*;
 use crate::lexer::LexerType::*;
-use crate::lexer::{Constant};
+use crate::lexer::ValueType::{Array, Pointer, PointerWithGenerics};
 use crate::lexer::{Lexicon, ValueType};
+use crate::parser::Node::BinaryOp;
+use crate::parser::Operation::{FunctionCall, Index};
 use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::default::Default;
 use std::fmt::Debug;
-use crate::parser::Node::BinaryOp;
-use crate::parser::Operation::FunctionCall;
-use crate::lexer::DN;
-use crate::lexer::ValueType::{Pointer, PointerWithGenerics};
 
 pub struct Parser<'a> {
     config: &'a Config<'a>,
@@ -19,14 +19,14 @@ pub struct Parser<'a> {
     depth: usize,
 }
 
-pub trait DrawTree{
+pub trait DrawTree {
     fn draw_tree(&self);
     fn draw_tree_depth(&self, depth: usize);
 }
 
 impl DrawTree for Vec<ClassDescription<'_>> {
     fn draw_tree(&self) {
-        for class in self.iter(){
+        for class in self.iter() {
             println!("{}", class.name);
             class.fields.draw_tree();
             class.methods.draw_tree();
@@ -40,14 +40,18 @@ impl DrawTree for Vec<ClassDescription<'_>> {
 }
 impl DrawTree for Vec<MethodDescription<'_>> {
     fn draw_tree(&self) {
-        for method in self.iter(){
+        for method in self.iter() {
             print!("|-> {}(", method.name);
-            for arg in &method.arguments{
-                print!("{}, ", arg.1);
+            for arg in &method.arguments {
+                if let Some(arg) = &method.arguments.last() {
+                    print!("{}", arg.1);
+                } else {
+                    print!("{}, ", arg.1);
+                }
             }
-            println!(")");
-            if let Node::Block(block) = &method.body{
-                for node in &block.nodes{
+            println!("): {:?}", method.output);
+            if let Node::Block(block) = &method.body {
+                for node in &block.nodes {
                     node.draw_tree_depth(2)
                 }
             }
@@ -62,8 +66,8 @@ impl DrawTree for Vec<MethodDescription<'_>> {
 }
 impl DrawTree for Vec<FieldDescription<'_>> {
     fn draw_tree(&self) {
-        for field in self.iter(){
-            println!("|-> {}", field.name);
+        for field in self.iter() {
+            println!("|-> {}: {:?}", field.name, field.typ);
             field.value.draw_tree_depth(2);
             println!("|");
         }
@@ -74,18 +78,16 @@ impl DrawTree for Vec<FieldDescription<'_>> {
     }
 }
 
-impl DrawTree for Node<'_>{
-    fn draw_tree(&self) {
-
-    }
+impl DrawTree for Node<'_> {
+    fn draw_tree(&self) {}
 
     fn draw_tree_depth(&self, depth: usize) {
-        match self{
+        match self {
             Node::BinaryOp(op, a, b) => {
-                print!("{}", "|   ".repeat(depth-1));
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> {op:?}");
                 a.draw_tree_depth(depth + 1);
-                if let Operation::FunctionCall = op{
+                if let Operation::FunctionCall = op {
                     println!("{}", "|   ".repeat(depth));
                     print!("{}", "|   ".repeat(depth));
                     println!("Arguments given")
@@ -94,16 +96,15 @@ impl DrawTree for Node<'_>{
                 print!("{}", "|   ".repeat(depth));
                 println!();
             }
-            Node::LeftUnaryOp(op, a) |
-            Node::RightUnaryOp(op, a)=> {
-                print!("{}", "|   ".repeat(depth-1));
+            Node::LeftUnaryOp(op, a) | Node::RightUnaryOp(op, a) => {
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> {op:?}");
                 a.draw_tree_depth(depth + 1);
                 print!("{}", "|   ".repeat(depth));
                 println!();
             }
             Node::Arguments(args) => {
-                for arg in args.iter(){
+                for arg in args.iter() {
                     arg.draw_tree_depth(depth);
                 }
             }
@@ -111,38 +112,38 @@ impl DrawTree for Node<'_>{
                 print!("{}", "|   ".repeat(depth));
                 println!();
             }
-            Node::Elif(a,b) => {
-                print!("{}", "|   ".repeat(depth-1));
+            Node::Elif(a, b) => {
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> Else If");
-                a.draw_tree_depth(depth+1);
-                print!("{}", "|   ".repeat(depth-1));
+                a.draw_tree_depth(depth + 1);
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> Then");
-                b.draw_tree_depth(depth+1);
+                b.draw_tree_depth(depth + 1);
             }
-            Node::If(a,b) => {
-                print!("{}", "|   ".repeat(depth-1));
+            Node::If(a, b) => {
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> If");
-                a.draw_tree_depth(depth+1);
-                print!("{}", "|   ".repeat(depth-1));
+                a.draw_tree_depth(depth + 1);
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> Then");
-                b.draw_tree_depth(depth+1);
+                b.draw_tree_depth(depth + 1);
             }
             Node::Else(a) => {
-                print!("{}", "|   ".repeat(depth-1));
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> Else");
-                a.draw_tree_depth(depth+1);
+                a.draw_tree_depth(depth + 1);
             }
             Node::Block(block) => {
-                print!("{}", "|   ".repeat(depth-1));
-                println!("{}","{");
-                for ex in &block.nodes{
+                print!("{}", "|   ".repeat(depth - 1));
+                println!("{}", "{");
+                for ex in &block.nodes {
                     ex.draw_tree_depth(depth);
                 }
-                print!("{}", "|   ".repeat(depth-1));
-                println!("{}","}");
+                print!("{}", "|   ".repeat(depth - 1));
+                println!("{}", "}");
             }
             a => {
-                print!("{}", "|   ".repeat(depth-1));
+                print!("{}", "|   ".repeat(depth - 1));
                 println!("|-> {a:?}");
             }
         }
@@ -155,11 +156,11 @@ pub struct Block<'a> {
 }
 
 impl<'a> Block<'a> {
-    fn new_node(body: Vec<Node>) -> Node{
+    fn new_node(body: Vec<Node>) -> Node {
         Node::Block(Self::new(body))
     }
     fn new(body: Vec<Node>) -> Block {
-        Block{nodes: body}
+        Block { nodes: body }
     }
 }
 
@@ -212,7 +213,8 @@ pub enum Operation {
     FieldAccess,
     FunctionCall,
     Range,
-    Lambda
+    Lambda,
+    Index,
 }
 
 impl Operation {
@@ -253,10 +255,10 @@ pub enum Node<'a> {
     Constant(Constant),  //constants like true, false and null
     Default,
     Terminator,
-    Primitive(ValueType<'a>),
+    Type(ValueType<'a>),
     While(Box<Node<'a>>, Box<Node<'a>>),
     For(Box<Node<'a>>, Box<Node<'a>>),
-    If(Box<Node<'a>>,  Box<Node<'a>>),
+    If(Box<Node<'a>>, Box<Node<'a>>),
     Else(Box<Node<'a>>),
     Elif(Box<Node<'a>>, Box<Node<'a>>),
     ArgumentSeparator,
@@ -266,80 +268,77 @@ pub enum Node<'a> {
 }
 
 impl<'a> Node<'a> {
-    pub fn is_keyword(&self) -> bool{
-        match self{
-            Node::If(..) |
-            Node::While(..) |
-            Node::For(..) |
-            Node::Else(..) => true,
+    pub fn is_keyword(&self) -> bool {
+        match self {
+            Node::If(..) | Node::While(..) | Node::For(..) | Node::Else(..) => true,
             Node::Elif(..) => true,
             Node::Terminator => true,
             Node::Return => true,
             Node::ArgumentSeparator => true,
-            _ => false
+            _ => false,
         }
     }
-    pub fn binary_op(op: Operation) -> Node<'a>{
+    pub fn binary_op(op: Operation) -> Node<'a> {
         BinaryOp(op, Node::Default.boxed(), Node::Default.boxed())
     }
-    pub fn give_left(&mut self, node: Node<'a>){
-        if self.left_available(){
-            match self{
-                Node::RightUnaryOp(_,a) |
-                Node::If(a,_) |
-                Node::Elif(a,_) |
-                Node::While(a, _) |
-                Node::For(a, _) |
-                Node::Else(a) |
-                Node::BinaryOp(_, a, _) => {*a = node.boxed()}
-                _ => ()
+    pub fn give_left(&mut self, node: Node<'a>) {
+        if self.left_available() {
+            match self {
+                Node::RightUnaryOp(_, a)
+                | Node::If(a, _)
+                | Node::Elif(a, _)
+                | Node::While(a, _)
+                | Node::For(a, _)
+                | Node::Else(a)
+                | Node::BinaryOp(_, a, _) => *a = node.boxed(),
+                _ => (),
             }
         }
     }
-    pub fn give_right(&mut self, node: Node<'a>){
-        if self.right_available(){
-            match self{
-                Node::LeftUnaryOp(_,a) |
-                Node::If(_,a) |
-                Node::Elif(_,a) |
-                Node::While(_, a) |
-                Node::For(_, a) |
-                Node::BinaryOp(_, _, a) => {*a = node.boxed()}
-                _ => ()
+    pub fn give_right(&mut self, node: Node<'a>) {
+        if self.right_available() {
+            match self {
+                Node::LeftUnaryOp(_, a)
+                | Node::If(_, a)
+                | Node::Elif(_, a)
+                | Node::While(_, a)
+                | Node::For(_, a)
+                | Node::BinaryOp(_, _, a) => *a = node.boxed(),
+                _ => (),
             }
         }
     }
     pub fn operation(&self) -> Option<Operation> {
-        match self{
-            Node::BinaryOp(op, ..) |
-            Node::LeftUnaryOp(op, ..) |
-            Node::RightUnaryOp(op,..) => Some(*op),
+        match self {
+            Node::BinaryOp(op, ..) | Node::LeftUnaryOp(op, ..) | Node::RightUnaryOp(op, ..) => {
+                Some(*op)
+            }
             _ => None,
         }
     }
-    pub fn is_full(&self) -> bool{
+    pub fn is_full(&self) -> bool {
         !(self.left_available() || self.right_available())
     }
     pub fn right_available(&self) -> bool {
-        match self{
-            BinaryOp(_, _, a) |
-            Node::If(_, a) |
-            Node::Elif(_, a) |
-            Node::While(_, a) |
-            Node::For(_, a) |
-            Node::LeftUnaryOp(_, a) => matches!(**a, Node::Default),
+        match self {
+            BinaryOp(_, _, a)
+            | Node::If(_, a)
+            | Node::Elif(_, a)
+            | Node::While(_, a)
+            | Node::For(_, a)
+            | Node::LeftUnaryOp(_, a) => matches!(**a, Node::Default),
             _ => false,
         }
     }
     pub fn left_available(&self) -> bool {
-        match self{
-            BinaryOp(_, a, _) |
-            Node::If(a, _) |
-            Node::Elif(a, _) |
-            Node::While(a, _) |
-            Node::For(a, _) |
-            Node::Else(a) |
-            Node::RightUnaryOp(_, a) => matches!(**a, Node::Default),
+        match self {
+            BinaryOp(_, a, _)
+            | Node::If(a, _)
+            | Node::Elif(a, _)
+            | Node::While(a, _)
+            | Node::For(a, _)
+            | Node::Else(a)
+            | Node::RightUnaryOp(_, a) => matches!(**a, Node::Default),
             _ => false,
         }
     }
@@ -347,9 +346,9 @@ impl<'a> Node<'a> {
         Box::new(self)
     }
     pub fn is_temp(&self) -> bool {
-        match self{
+        match self {
             Node::TempOp(..) => true,
-            a => a.is_keyword()
+            a => a.is_keyword(),
         }
     }
 
@@ -442,10 +441,14 @@ impl SomeNode for Option<&Node<'_>> {
             true
         }
     }
-    fn uncertain_precedence(&self, config: &Config) -> u8{
+    fn uncertain_precedence(&self, config: &Config) -> u8 {
         let Some(node) = self else { return 0 };
         let Some(p) = node.operation() else { return 0 };
-        if node.is_full() {0} else {config.precedence_of(&p)}
+        if node.is_full() {
+            0
+        } else {
+            config.precedence_of(&p)
+        }
     }
 }
 
@@ -513,7 +516,7 @@ impl<'a> SemiDescription<'a> {
     }
 
     pub fn method(mut self) -> MethodDescription<'a> {
-        if let Some(a) = self.arguments.last(){
+        if let Some(a) = self.arguments.last() {
             if let &(ValueType::Void, "") = a {
                 self.arguments.pop();
             }
@@ -591,7 +594,7 @@ impl<'a> Parser<'a> {
         let mut out = Vec::new();
         self.index = 0;
         let mut terminated: bool = true;
-        while let Some(token) = self.next_token(){
+        while let Some(token) = self.next_token() {
             let clone = token.clone();
             match token.value {
                 SyntaxSymbol(";") |
@@ -600,24 +603,18 @@ impl<'a> Parser<'a> {
                 Keyword(Class) => terminated = false,
                 _ => {}
             }
-            if let Identifier(text) = token.value {
-                if terminated{
+            if let Identifier(_) | Primitive(_) = token.value {
+                if terminated {
                     let assignment = self.peek_assignment();
 
                     if assignment {
                         terminated = false;
                         let mut token = clone;
 
-                        let mut pointer = Pointer(text);
-                        if let Some(lexicon) = self.peek(){
-                            if let SyntaxSymbol("<") = lexicon.value{
-                                self.index += 1;
-                                let a = self.parse_generics();
-                                pointer = PointerWithGenerics(text, a);
-                            }
+                        if let Some(v) = self.parse_type() {
+                            token.value = Primitive(v);
                         }
 
-                        token.value = Primitive(pointer);
                         out.push(token);
                         continue;
                     }
@@ -629,33 +626,67 @@ impl<'a> Parser<'a> {
         self.source = out;
     }
 
-    fn parse_generics(&mut self) -> Vec<ValueType<'a>> {
-        let mut out: Vec<ValueType<'a>> = Vec::new();
-        let mut text = "";
-        let mut typ = Pointer(text);
+    fn parse_type(&mut self) -> Option<ValueType<'a>> {
+        let mut name = "";
+        let mut out = None;
+        let mut expect_closing = false;
+        self.index -= 1;
+        println!("starting");
 
-        'm: while let Some(token) = self.next_token(){
-            match &token.value{
-                Primitive(t) => {
-                    typ = t.clone();
-                }
-                Identifier(t) => {
-                    text = t;
-                    match typ {
-                        Pointer(_) => {typ = Pointer(text)}
-                        PointerWithGenerics(_,b) => {typ = PointerWithGenerics(text,b)}
-                        _ => ()
-                    }
+        'm: while let Some(token) = self.next_token() {
+            println!("text: {}", token.text);
+            match &token.value {
+                Primitive(p) => {
+                    name = "_";
+                    out = Some(p.clone());
                 }
                 SyntaxSymbol("<") => {
-                    typ = PointerWithGenerics(text, self.parse_generics());
+                    let a = self.parse_generics();
+                    out = Some(PointerWithGenerics(name, a));
                 }
-                SyntaxSymbol(",") => {
-                    out.push(typ.clone())
+                SyntaxSymbol("[") => expect_closing = true,
+                SyntaxSymbol("]") => {
+                    if expect_closing {
+                        out = Some(Array(Box::from(out.unwrap())));
+                        expect_closing = false;
+                    }
+                }
+                Identifier(a) => {
+                    println!("identifier {a}");
+                    if name.is_empty() {
+                        println!("isempty");
+                        name = a;
+                        out = Some(Pointer(name))
+                    } else {
+                        println!("isnotempty");
+                        break 'm;
+                    }
+                }
+                SyntaxSymbol(_) => break 'm,
+                _ => (),
+            }
+        }
+        self.index -= 1;
+        out
+    }
+
+    fn parse_generics(&mut self) -> Vec<ValueType<'a>> {
+        let mut out: Vec<ValueType<'a>> = Vec::new();
+
+        'm: while let Some(token) = self.next_token() {
+            match &token.value {
+                Primitive(t) => {
+                    out.push(t.clone());
+                }
+                Identifier(t) => {
+                    println!("generics encountered");
+                    let typ = self.parse_type();
+                    if let Some(typ) = typ {
+                        out.push(typ);
+                    }
                 }
                 SyntaxSymbol(">") => {
-                    out.push(typ.clone());
-                    break 'm
+                    break 'm;
                 }
                 _ => {}
             }
@@ -669,12 +700,15 @@ impl<'a> Parser<'a> {
         let mut depth = 0usize;
         let mut steps = 0u8;
         while let Some(token) = self.next_token() {
-            if let SyntaxSymbol("<") = token.value {
+            if let SyntaxSymbol("<") | SyntaxSymbol("[") = token.value {
                 depth += 1;
             }
-            if let SyntaxSymbol(">") = token.value {
+            if let SyntaxSymbol(">") | SyntaxSymbol("]") = token.value {
                 if depth == 0 {
-                    Global::error(format_args!("unexpected token \"{}\" from {} to {}", token.text, token.index_start, token.index_end));
+                    Global::error(format_args!(
+                        "unexpected token \"{}\" from {} to {}",
+                        token.text, token.index_start, token.index_end
+                    ));
                 }
                 depth -= 1;
             }
@@ -685,9 +719,9 @@ impl<'a> Parser<'a> {
                 steps += 1;
                 if let SyntaxSymbol(a) = token.value {
                     let op = self.config.binary_ops.get(a);
-                    if let Some(Operation::Assignment) = op{
+                    if if let Some(Operation::Assignment) = op {true} else { a == "(" } {
                         self.index = index;
-                        return if ident_count == 1 {true} else {false};
+                        return if ident_count == 1 { true } else { false };
                     }
                     continue;
                 }
@@ -696,20 +730,17 @@ impl<'a> Parser<'a> {
                     return false;
                 }
             }
-
         }
         self.index = index;
         false
     }
-
-
 
     fn next_token(&mut self) -> Option<&Lexicon<'a>> {
         let out = Some(self.source.get(self.index)?);
         self.index += 1;
         out
     }
-    fn peek(& self) -> Option<&Lexicon<'a>> {
+    fn peek(&self) -> Option<&Lexicon<'a>> {
         let out = Some(self.source.get(self.index)?);
         out
     }
@@ -812,7 +843,6 @@ impl<'a> Parser<'a> {
                             .insert(0, (ValueType::Pointer(class_name), "this"))
                     }
                     type_found = true;
-
                 }
 
                 SyntaxSymbol(";") => {
@@ -823,7 +853,6 @@ impl<'a> Parser<'a> {
                     }
                     type_found = false;
                     current = SemiDescription::new();
-
                 }
                 _ => (),
             }
@@ -874,30 +903,33 @@ impl<'a> Parser<'a> {
 
     fn filled(nodes: &Vec<Node>) -> bool {
         let mut out = true;
-        for n in nodes{
+        for n in nodes {
             out &= n.is_full()
         }
         out
     }
 
-    fn recursive_fitting(&mut self, nodes: Vec<Node<'a>>, node: &mut Node<'a>, in_block: bool) -> Vec<Node<'a>> {
+    fn recursive_fitting(
+        &mut self,
+        nodes: Vec<Node<'a>>,
+        node: &mut Node<'a>,
+        in_block: bool,
+    ) -> Vec<Node<'a>> {
         let mut out = nodes.clone();
         let mut eliminated: Vec<usize> = Vec::new();
         let mut left: Option<&Node> = None;
-        let mut far_left: Option<&Node>= None;
+        let mut far_left: Option<&Node> = None;
         for i in 0..nodes.len() {
+            left = if i > 0 { nodes.get(i - 1) } else { None };
+            far_left = if i > 1 { out.get(i - 2) } else { None };
 
-            left = if i > 0 {nodes.get(i-1)} else {None};
-            far_left = if i > 1 {out.get(i-2)} else {None};
-
-            let right = nodes.get(i+1);
+            let right = nodes.get(i + 1);
             let node = nodes.get(i).unwrap();
-            if node.is_full(){
-
+            if node.is_full() {
                 let left_p = left.uncertain_precedence(self.config);
                 let right_p = right.uncertain_precedence(self.config);
 
-                if left_p + right_p == 0{
+                if left_p + right_p == 0 {
                     if let Some(left) = left {
                         if left.is_keyword() {
                             if left.left_available() {
@@ -914,16 +946,16 @@ impl<'a> Parser<'a> {
                 }
 
                 if right_p > left_p {
-                    if let Some(right) = right{
-                        if right.left_available(){
-                            out.get_mut(i+1).unwrap().give_left(node.clone());
+                    if let Some(right) = right {
+                        if right.left_available() {
+                            out.get_mut(i + 1).unwrap().give_left(node.clone());
                             eliminated.push(i);
                         }
                     }
                 } else {
-                    if let Some(left) = left{
-                        if left.right_available(){
-                            out.get_mut(i-1).unwrap().give_right(node.clone());
+                    if let Some(left) = left {
+                        if left.right_available() {
+                            out.get_mut(i - 1).unwrap().give_right(node.clone());
                             eliminated.push(i);
                         }
                     }
@@ -932,7 +964,7 @@ impl<'a> Parser<'a> {
         }
 
         let mut c = 0;
-        for us in eliminated{
+        for us in eliminated {
             out.remove(us - c);
             c += 1;
         }
@@ -940,21 +972,25 @@ impl<'a> Parser<'a> {
         if !Self::filled(&out) {
             self.recursive_fitting(out, node, in_block)
         } else {
-            if in_block{
+            if in_block {
                 *node = Block::new_node(out.clone())
             } else {
-                if out.len() == 1{
+                if out.len() == 1 {
                     *node = out.first().unwrap().clone();
                 } else {
                     *node = Node::Arguments(out.clone());
                 }
-
             }
             out
         }
     }
 
-    fn resolve_temps(&mut self, nodes: Vec<Node<'a>>, node: &mut Node<'a>, in_block: bool) -> Vec<Node<'a>> {
+    fn resolve_temps(
+        &mut self,
+        nodes: Vec<Node<'a>>,
+        node: &mut Node<'a>,
+        in_block: bool,
+    ) -> Vec<Node<'a>> {
         let mut out: Vec<Node<'a>> = Vec::new();
         let mut index: usize = 0;
         let mut last: Option<&Node<'a>> = None;
@@ -990,7 +1026,7 @@ impl<'a> Parser<'a> {
             match &token.value {
                 Keyword(Else) => {
                     if let Some(a) = self.next_token() {
-                        if let Keyword(If) = a.value{
+                        if let Keyword(If) = a.value {
                             out.push(Node::Elif(DN.boxed(), DN.boxed()));
                         } else {
                             out.push(Node::Else(DN.boxed()));
@@ -1008,24 +1044,30 @@ impl<'a> Parser<'a> {
                 Keyword(ExitScope) => {
                     break 'm;
                 }
+                SyntaxSymbol("[") => {
+                    let mut node = Node::default();
+                    self.parse_expression(&mut node);
+                    out.push(Node::binary_op(Index));
+                    out.push(node);
+                }
                 SyntaxSymbol("(") => {
                     let mut node = Node::default();
                     self.parse_expression(&mut node);
-                    if let Some(last) = out.last(){
-                        if !last.is_temp(){
+                    if let Some(last) = out.last() {
+                        if !last.is_temp() {
                             out.push(Node::binary_op(FunctionCall))
                         }
                     }
                     out.push(node);
                 }
-                SyntaxSymbol(")") => {
+                SyntaxSymbol(")") | SyntaxSymbol("]")=> {
                     break 'm;
                 }
                 SyntaxSymbol(",") => {
                     out.push(Node::ArgumentSeparator);
                 }
                 SyntaxSymbol(";") => {
-                    if in_block{
+                    if in_block {
                         out.push(Node::Terminator);
                     } else {
                         self.index -= 1;
