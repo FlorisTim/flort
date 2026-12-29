@@ -1,1 +1,1 @@
-class One { public int [ ] a ( ) { int a = 0 ; a [ 3 ] ; } ; }
+class One < T > { public static int [ ] a ( int b ) { Fn a = ( int a ) -> { } ; } ; }

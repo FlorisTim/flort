@@ -27,7 +27,21 @@ pub trait DrawTree {
 impl DrawTree for Vec<ClassDescription<'_>> {
     fn draw_tree(&self) {
         for class in self.iter() {
-            println!("{}", class.name);
+            if class.generics.is_empty() {
+                println!("{}", class.name);
+            } else {
+                print!("{} <", class.name);
+                let mut count = 1;
+                for arg in &class.generics {
+                    if count == class.generics.len() {
+                        print!("{}", arg);
+                    } else {
+                        print!("{}, ", arg);
+                    }
+                    count += 1;
+                }
+                println!(">");
+            }
             class.fields.draw_tree();
             class.methods.draw_tree();
             println!("+");
@@ -42,14 +56,30 @@ impl DrawTree for Vec<MethodDescription<'_>> {
     fn draw_tree(&self) {
         for method in self.iter() {
             print!("|-> {}(", method.name);
+            let mut count = 1;
             for arg in &method.arguments {
-                if let Some(arg) = &method.arguments.last() {
-                    print!("{}", arg.1);
+                if count == method.arguments.len() {
+                    print!("{}: {:?}", arg.1, arg.0);
                 } else {
-                    print!("{}, ", arg.1);
+                    print!("{}: {:?}, ", arg.1, arg.0);
                 }
+                count += 1;
             }
-            println!("): {:?}", method.output);
+            if method.generics.is_empty() {
+                println!("): {:?}", method.output);
+            } else {
+                print!(")<");
+                count = 1;
+                for arg in &method.generics {
+                    if count == method.generics.len() {
+                        print!("{}", arg);
+                    } else {
+                        print!("{}, ", arg);
+                    }
+                    count += 1;
+                }
+                println!(">: {:?}", method.output);
+            }
             if let Node::Block(block) = &method.body {
                 for node in &block.nodes {
                     node.draw_tree_depth(2)
@@ -104,6 +134,7 @@ impl DrawTree for Node<'_> {
                 println!();
             }
             Node::Arguments(args) => {
+
                 for arg in args.iter() {
                     arg.draw_tree_depth(depth);
                 }
@@ -463,7 +494,7 @@ pub struct ClassDescription<'a> {
     name: &'a str,
     fields: Vec<FieldDescription<'a>>,
     methods: Vec<MethodDescription<'a>>,
-    generics: SmallVec<[ValueType<'a>; 16]>,
+    generics: Vec<&'a str>,
     abstrct: bool,
     public: bool,
     finl: bool,
@@ -484,7 +515,7 @@ struct SemiDescription<'a> {
     public: bool,
     finl: bool,
     statc: bool,
-    generics: SmallVec<[ValueType<'a>; 16]>,
+    generics: Vec<&'a str>,
     body: Node<'a>,
 }
 
@@ -580,7 +611,7 @@ pub struct MethodDescription<'a> {
     abstrct: bool,
     public: bool,
     statc: bool,
-    generics: SmallVec<[ValueType<'a>; 16]>,
+    generics: Vec<&'a str>,
     body: Node<'a>,
 }
 impl<'a> Parser<'a> {
@@ -597,10 +628,8 @@ impl<'a> Parser<'a> {
         while let Some(token) = self.next_token() {
             let clone = token.clone();
             match token.value {
-                SyntaxSymbol(";") |
-                Keyword(ExitScope) |
-                Keyword(EnterScope) => terminated = true,
-                Keyword(Class) => terminated = false,
+                SyntaxSymbol(";") | Keyword(ExitScope) | Keyword(EnterScope) => terminated = true,
+                Keyword(Class) | SyntaxSymbol("<") => terminated = false,
                 _ => {}
             }
             if let Identifier(_) | Primitive(_) = token.value {
@@ -641,8 +670,10 @@ impl<'a> Parser<'a> {
                     out = Some(p.clone());
                 }
                 SyntaxSymbol("<") => {
-                    let a = self.parse_generics();
-                    out = Some(PointerWithGenerics(name, a));
+                    if let Some(_) = out {
+                        let a = self.parse_generics();
+                        out = Some(PointerWithGenerics(name, a));
+                    }
                 }
                 SyntaxSymbol("[") => expect_closing = true,
                 SyntaxSymbol("]") => {
@@ -705,10 +736,7 @@ impl<'a> Parser<'a> {
             }
             if let SyntaxSymbol(">") | SyntaxSymbol("]") = token.value {
                 if depth == 0 {
-                    Global::error(format_args!(
-                        "unexpected token \"{}\" from {} to {}",
-                        token.text, token.index_start, token.index_end
-                    ));
+                    return false;
                 }
                 depth -= 1;
             }
@@ -719,7 +747,11 @@ impl<'a> Parser<'a> {
                 steps += 1;
                 if let SyntaxSymbol(a) = token.value {
                     let op = self.config.binary_ops.get(a);
-                    if if let Some(Operation::Assignment) = op {true} else { a == "(" } {
+                    if if let Some(Operation::Assignment) = op {
+                        true
+                    } else {
+                        a == "("
+                    } {
                         self.index = index;
                         return if ident_count == 1 { true } else { false };
                     }
@@ -749,40 +781,53 @@ impl<'a> Parser<'a> {
         let mut current = ClassDescription::new();
         let mut class_keyword = false;
         while let Some(token) = self.next_token() {
-            if let Keyword(kwd) = token.value {
-                match kwd {
-                    Class => {
-                        class_keyword = true;
-                    }
-                    Public => current.public = true,
-                    Private => current.public = false,
-                    EnterScope => {
-                        if !class_keyword {
-                            Global::error(format_args!(
-                                "expected \"class\" got  \"{}\" instead",
-                                token.text
-                            ))
-                        }
-                        self.depth += 1;
-                        self.put_methods_fields(
-                            current.name,
-                            &mut current.methods,
-                            &mut current.fields,
-                        );
-                        out.push(current);
-                        current = ClassDescription::new();
-                    }
-
-                    Abstract => current.abstrct = true,
-                    Static => current.finl = true,
-                    Final => current.finl = true,
-                    _ => Global::error(format_args!("p1 unexpected token: \"{}\"", token.text)),
+            match token.value {
+                SyntaxSymbol("<") => {
+                self.parse_generics_template(&mut current.generics);
                 }
-            } else if let Identifier(name) = token.value {
-                current.name = name;
+                Keyword(Class) => {
+                    class_keyword = true;
+                }
+                Keyword(Public) => current.public = true,
+                Keyword(Private) => current.public = false,
+                Keyword(EnterScope) => {
+                    if !class_keyword {
+                        Global::error(format_args!(
+                            "expected \"class\" got  \"{}\" instead",
+                            token.text
+                        ))
+                    }
+                    self.depth += 1;
+                    self.put_methods_fields(
+                        current.name,
+                        &mut current.methods,
+                        &mut current.fields,
+                    );
+                    out.push(current);
+                    current = ClassDescription::new();
+                }
+                Keyword(Abstract) => current.abstrct = true,
+                Keyword(Static) => current.finl = true,
+                Keyword(Final) => current.finl = true,
+
+                Identifier(name) => {
+                    current.name = name;
+                }
+                _ => Global::error(format_args!("p1 unexpected token: \"{}\"", token.text)),
             }
         }
         out
+    }
+
+    fn parse_generics_template(&mut self, vec: &mut Vec<&'a str>) {
+        while let Some(token) = self.next_token() {
+            match token.value{
+                SyntaxSymbol(",") => {}
+                SyntaxSymbol(">") => {println!("exit"); return}
+                Identifier(name) => {vec.push(name);}
+                _ => Global::error(format_args!("p9 unexpected token: \"{}\"", token.text))
+            }
+        }
     }
 
     fn put_methods_fields(
@@ -827,11 +872,14 @@ impl<'a> Parser<'a> {
                 Identifier(text) => {
                     if !type_found {
                         type_found = true;
-                        current.typ = ValueType::Pointer(text);
+                        current.typ = Pointer(text);
                     } else {
                         current.name = text;
                     }
                 }
+                SyntaxSymbol("<") => {
+                    self.parse_generics_template(&mut current.generics)
+                },
                 SyntaxSymbol("=") => self.parse_expression(&mut current.body),
                 SyntaxSymbol(":") => type_found = false,
                 SyntaxSymbol("(") => {
@@ -840,7 +888,7 @@ impl<'a> Parser<'a> {
                     if !current.statc {
                         current
                             .arguments
-                            .insert(0, (ValueType::Pointer(class_name), "this"))
+                            .insert(0, (Pointer(class_name), "this"))
                     }
                     type_found = true;
                 }
@@ -978,7 +1026,9 @@ impl<'a> Parser<'a> {
                 if out.len() == 1 {
                     *node = out.first().unwrap().clone();
                 } else {
-                    *node = Node::Arguments(out.clone());
+                    let mut nodes: Vec<Node<'a>> = Vec::new();
+                    out.iter().filter(|a|  if let Node::ArgumentSeparator = a {false} else {true}).for_each(|a| nodes.push(a.clone()));
+                    *node = Node::Arguments(nodes);
                 }
             }
             out
@@ -1060,7 +1110,7 @@ impl<'a> Parser<'a> {
                     }
                     out.push(node);
                 }
-                SyntaxSymbol(")") | SyntaxSymbol("]")=> {
+                SyntaxSymbol(")") | SyntaxSymbol("]") => {
                     break 'm;
                 }
                 SyntaxSymbol(",") => {
