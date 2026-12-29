@@ -1,7 +1,6 @@
-use crate::lexer::Constant::*;
 use crate::lexer::Keyword::*;
 use crate::lexer::ValueType::*;
-use crate::lexer::{Constant, Keyword, ValueType};
+use crate::lexer::{Keyword, ValueType};
 use crate::parser::Operation;
 use crate::parser::Operation::*;
 use colored::Colorize;
@@ -16,12 +15,15 @@ pub struct Config<'a> {
     pub number_bases: &'a [(&'a str, u32)],
     pub keywords: HashMap<&'a str, Keyword>,
     pub complex_symbols: &'a [&'a str],
-    pub constants: HashMap<&'a str, Constant>,
     pub types: HashMap<&'a str, ValueType<'a>>,
     pub precedence: HashMap<Operation, u8>,
     pub binary_ops: HashMap<&'a str, Operation>,
     pub left_unary_ops: HashMap<&'a str, Operation>,
     pub right_unary_ops: HashMap<&'a str, Operation>,
+    pub true_value: &'a str,
+    pub false_value: &'a str,
+    pub null_value: &'a str,
+    pub import_splitter: &'a str
 }
 
 impl<'a> Config<'a> {
@@ -45,11 +47,15 @@ impl<'a> Config<'a> {
                 ("abstract", Abstract),
                 ("final", Final),
                 ("static", Static),
+                ("import", Import)
             ]),
             complex_symbols: &[
                 "+=", "-=", "/=", "^=", ">>=", "<<=", "~=", "..", "==", "!=", ">=", "<=", "=>",
             ],
-            constants: HashMap::from([("true", True), ("false", False), ("null", Null)]),
+            true_value: "true",
+            false_value: "false",
+            null_value: "null",
+            import_splitter: "::",
             types: HashMap::from([
                 ("int", I32),
                 ("long", I64),

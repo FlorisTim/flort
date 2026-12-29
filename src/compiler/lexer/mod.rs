@@ -7,17 +7,6 @@ use smallvec::SmallVec;
 use std::fmt::Debug;
 use toml::Value;
 
-#[derive(Debug, Copy, Clone)]
-pub enum Constant {
-    True,
-    False,
-    Null,
-    Undefined,
-    Default,
-}
-
-
-
 
 
 #[derive(Debug,  Clone, Default)]
@@ -60,6 +49,7 @@ pub enum Keyword {
     Abstract,
     Final,
     Static,
+    Import,
 }
 
 impl ValueType<'_> {
@@ -82,7 +72,8 @@ pub enum LexerType<'a> {
     String(&'a str, usize),       // raw strings, and their type
     Char(&'a str),                // chars
     Identifier(&'a str), //identifiers like custom types, method and variable names or anything unknown
-    Constant(Constant),  //constants like true, false and null
+    Null,
+    Bool(bool),
     SyntaxSymbol(&'a str), //like + or - or *, only a str because the examples listed can all be unary too.. so not determining the meaning here.
     Primitive(ValueType<'a>),
     GenericTemplate(&'a [&'a str]),
@@ -96,8 +87,9 @@ impl<'a> LexerType<'a> {
             LexerType::String(a, b) => Some(Node::String(*a, *b)),
             LexerType::Char(a) => Some(Node::Char(*a)),
             Identifier(a) => Some(Node::Identifier(*a)),
-            Constant(a) => Some(Node::Constant(*a)),
+            LexerType::Bool(a) => Some(Node::Bool(*a)),
             Primitive(a) => Some(Node::Type(a.clone())),
+            Null => Some(Node::Null),
             Keyword(a) => match a {
                 Keyword::If => Some(Node::If(DN.boxed(), DN.boxed())),
                 Keyword::Else => Some(Node::Else(DN.boxed())),
@@ -195,8 +187,12 @@ impl<'a> Lexer<'a> {
             Keyword(*test)
         } else if self.config.complex_symbols.contains(&test) || self.last_char_is_syntax() {
             SyntaxSymbol(test)
-        } else if let Some(test) = self.config.constants.get(test) {
-            Constant(*test)
+        } else if test == self.config.true_value {
+            LexerType::Bool(true)
+        } else if test == self.config.false_value {
+            LexerType::Bool(false)
+        } else if test == self.config.null_value {
+            Null
         } else if let Some(test) = self.config.types.get(test) {
             Primitive(test.clone())
         } else {

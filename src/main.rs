@@ -34,9 +34,7 @@ async fn main() {
     println!();
     println!("-----------------------------------------------");
     println!();
-
-
-    println!("{b:?}");
+    
 
     println!("{:?}", f64::from_str_radix("10E-10",10));
 

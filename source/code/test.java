@@ -1,1 +1,1 @@
-class One < T > { public static int [ ] a ( int b ) { Fn a = ( int a ) -> { } ; } ; }
+import something :: a ; class b { void c ( ) { a ( 2 ) } }
