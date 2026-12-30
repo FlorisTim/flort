@@ -7,7 +7,7 @@ use crate::lexer::{DN, LexerType};
 use crate::lexer::{Lexicon, ValueType};
 use crate::parser::Node::BinaryOp;
 use crate::parser::Operation::{FunctionCall, Index};
-use smallvec::SmallVec;
+use smallvec::{smallvec, SmallVec};
 use std::collections::HashMap;
 use std::default::Default;
 use std::fmt::{Debug, Display, Formatter};
@@ -60,9 +60,9 @@ impl DrawTree for Vec<MethodDescription<'_>> {
             let mut count = 1;
             for arg in &method.arguments {
                 if count == method.arguments.len() {
-                    print!("{}: {:?}", arg.1, arg.0);
+                    print!("{}: {:?}", arg.1.display(), arg.0);
                 } else {
-                    print!("{}: {:?}, ", arg.1, arg.0);
+                    print!("{}: {:?}, ", arg.1.display(), arg.0);
                 }
                 count += 1;
             }
@@ -517,7 +517,7 @@ impl<'a> ClassDescription<'a> {
 struct SemiDescription<'a> {
     method: bool,
     name: BigIdentifier<'a>,
-    arguments: SmallVec<[(ValueType<'a>, &'a str); 16]>,
+    arguments: SmallVec<[(ValueType<'a>, BigIdentifier<'a>); 16]>,
     typ: ValueType<'a>,
     abstrct: bool,
     public: bool,
@@ -556,7 +556,7 @@ impl<'a> SemiDescription<'a> {
 
     pub fn method(mut self) -> MethodDescription<'a> {
         if let Some(a) = self.arguments.last() {
-            if let &(ValueType::Void, "") = a {
+            if let &(ValueType::Void, _) = a {
                 self.arguments.pop();
             }
         }
@@ -614,7 +614,7 @@ impl<'a> MethodDescription<'a> {
 #[derive(Default, Debug)]
 pub struct MethodDescription<'a> {
     name: BigIdentifier<'a>,
-    pub arguments: SmallVec<[(ValueType<'a>, &'a str); 16]>,
+    pub arguments: SmallVec<[(ValueType<'a>, BigIdentifier<'a>); 16]>,
     output: ValueType<'a>,
     abstrct: bool,
     public: bool,
@@ -723,6 +723,10 @@ impl<'a> Parser<'a> {
             }
         }
 
+        for i in &self.source{
+            println!("{:?}", i.value);
+        }
+
     }
 
     fn resolve_types(&mut self) {
@@ -788,7 +792,7 @@ impl<'a> Parser<'a> {
                 }
                 BIdentifier(a) => {
                     println!("identifier {a:?}");
-                    if name.is_empty() {
+                    if let None = out {
                         println!("isempty");
                         name = a.clone();
                         out = Some(Pointer(name.clone()))
@@ -1030,7 +1034,7 @@ impl<'a> Parser<'a> {
                     if !current.statc {
                         current
                             .arguments
-                            .insert(0, (Pointer(class_name.clone()), "this"))
+                            .insert(0, (Pointer(class_name.clone()), vec!["this"]))
                     }
                     type_found = true;
                 }
@@ -1049,9 +1053,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_arguments(&mut self) -> SmallVec<[(ValueType<'a>, &'a str); 16]> {
+    fn parse_arguments(&mut self) -> SmallVec<[(ValueType<'a>, BigIdentifier<'a>); 16]> {
         let mut out = SmallVec::new();
-        let mut current = (ValueType::Void, "");
+        let mut current = (ValueType::Void, BigIdentifier::new());
         let mut type_found: bool = false;
 
         while let Some(token) = self.next_token() {
@@ -1064,12 +1068,11 @@ impl<'a> Parser<'a> {
                     type_found = true;
                 }
                 BIdentifier(text) => {
-                    let text = text.first().unwrap();
                     if !type_found {
                         type_found = true;
                         current.0 = self.parse_type().unwrap();
                     } else {
-                        current.1 = text;
+                        current.1 = text.clone();
                     }
                 }
                 SyntaxSymbol(":") => type_found = false,
@@ -1080,7 +1083,7 @@ impl<'a> Parser<'a> {
                 SyntaxSymbol(",") => {
                     type_found = false;
                     out.push(current);
-                    current = (ValueType::Void, "");
+                    current = (ValueType::Void, BigIdentifier::new());
                 }
                 _ => (Global::error(format_args!("p5 unexpected token \"{}\"", token.text))),
             }
