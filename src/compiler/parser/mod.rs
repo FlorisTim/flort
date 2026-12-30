@@ -1,16 +1,17 @@
 use crate::compiler_config::{Config, Global};
 
-use crate::lexer::DN;
 use crate::lexer::Keyword::*;
 use crate::lexer::LexerType::*;
 use crate::lexer::ValueType::{Array, Pointer, PointerWithGenerics};
+use crate::lexer::{DN, LexerType};
 use crate::lexer::{Lexicon, ValueType};
 use crate::parser::Node::BinaryOp;
 use crate::parser::Operation::{FunctionCall, Index};
 use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::default::Default;
-use std::fmt::Debug;
+use std::fmt::{Debug, Display, Formatter};
+use std::ops::Deref;
 
 pub struct Parser<'a> {
     config: &'a Config<'a>,
@@ -28,9 +29,9 @@ impl DrawTree for Vec<ClassDescription<'_>> {
     fn draw_tree(&self) {
         for class in self.iter() {
             if class.generics.is_empty() {
-                println!("{}", class.name);
+                println!("|-> {}", class.name.display());
             } else {
-                print!("{} <", class.name);
+                print!("|-> {} <", class.name.display());
                 let mut count = 1;
                 for arg in &class.generics {
                     if count == class.generics.len() {
@@ -44,7 +45,7 @@ impl DrawTree for Vec<ClassDescription<'_>> {
             }
             class.fields.draw_tree();
             class.methods.draw_tree();
-            println!("+");
+            println!("|   ");
         }
     }
 
@@ -55,7 +56,7 @@ impl DrawTree for Vec<ClassDescription<'_>> {
 impl DrawTree for Vec<MethodDescription<'_>> {
     fn draw_tree(&self) {
         for method in self.iter() {
-            print!("|-> {}(", method.name);
+            print!("|   |-> {}(", method.name.display());
             let mut count = 1;
             for arg in &method.arguments {
                 if count == method.arguments.len() {
@@ -82,11 +83,11 @@ impl DrawTree for Vec<MethodDescription<'_>> {
             }
             if let Node::Block(block) = &method.body {
                 for node in &block.nodes {
-                    node.draw_tree_depth(2)
+                    node.draw_tree_depth(3)
                 }
             }
 
-            println!("|");
+            println!("|   |");
         }
     }
 
@@ -94,12 +95,20 @@ impl DrawTree for Vec<MethodDescription<'_>> {
         self.draw_tree()
     }
 }
+trait Disp{
+    fn display(&self) -> std::string::String;
+}
+impl Disp for Vec<&str> {
+    fn display(&self) -> std::string::String {
+        self.join("::")
+    }
+}
 impl DrawTree for Vec<FieldDescription<'_>> {
     fn draw_tree(&self) {
         for field in self.iter() {
-            println!("|-> {}: {:?}", field.name, field.typ);
-            field.value.draw_tree_depth(2);
-            println!("|");
+            println!("|   |-> {}: {:?}", field.name.display(), field.typ);
+            field.value.draw_tree_depth(3);
+            println!("|   |");
         }
     }
 
@@ -118,9 +127,8 @@ impl DrawTree for Node<'_> {
                 println!("|-> {op:?}");
                 a.draw_tree_depth(depth + 1);
                 if let Operation::FunctionCall = op {
-                    println!("{}", "|   ".repeat(depth));
                     print!("{}", "|   ".repeat(depth));
-                    println!("Arguments given")
+                    println!("Arguments")
                 }
                 b.draw_tree_depth(depth + 1);
                 print!("{}", "|   ".repeat(depth));
@@ -281,7 +289,7 @@ pub enum Node<'a> {
     Float(f64, ValueType<'a>),    // like 5.0
     String(&'a str, usize),       // raw strings, and their type
     Char(&'a str),                // chars
-    Identifier(&'a str), //identifiers like custom types, method and variable names or anything unknown
+    Identifier(BigIdentifier<'a>), //identifiers like custom types, method and variable names or anything unknown
     Bool(bool),
     Null,
     Default,
@@ -491,7 +499,7 @@ impl Default for Node<'_> {
 
 #[derive(Default, Debug)]
 pub struct ClassDescription<'a> {
-    name: &'a str,
+    name: BigIdentifier<'a>,
     fields: Vec<FieldDescription<'a>>,
     methods: Vec<MethodDescription<'a>>,
     generics: Vec<&'a str>,
@@ -508,7 +516,7 @@ impl<'a> ClassDescription<'a> {
 #[derive(Debug)]
 struct SemiDescription<'a> {
     method: bool,
-    name: &'a str,
+    name: BigIdentifier<'a>,
     arguments: SmallVec<[(ValueType<'a>, &'a str); 16]>,
     typ: ValueType<'a>,
     abstrct: bool,
@@ -523,7 +531,7 @@ impl<'a> SemiDescription<'a> {
     pub fn new() -> SemiDescription<'a> {
         SemiDescription {
             method: false,
-            name: "",
+            name: BigIdentifier::new(),
             typ: ValueType::Void,
             abstrct: false,
             public: false,
@@ -566,7 +574,7 @@ impl<'a> SemiDescription<'a> {
 }
 #[derive(Default, Debug)]
 pub struct FieldDescription<'a> {
-    name: &'a str,
+    name: BigIdentifier<'a>,
     typ: ValueType<'a>,
     abstrct: bool,
     public: bool,
@@ -578,7 +586,7 @@ pub struct FieldDescription<'a> {
 impl<'a> FieldDescription<'a> {
     pub fn new() -> FieldDescription<'a> {
         FieldDescription {
-            name: "",
+            name: BigIdentifier::default(),
             typ: ValueType::Void,
             abstrct: false,
             public: false,
@@ -592,7 +600,7 @@ impl<'a> FieldDescription<'a> {
 impl<'a> MethodDescription<'a> {
     pub fn new() -> MethodDescription<'a> {
         MethodDescription {
-            name: "",
+            name: BigIdentifier::default(),
             output: ValueType::Void,
             abstrct: false,
             public: false,
@@ -605,7 +613,7 @@ impl<'a> MethodDescription<'a> {
 }
 #[derive(Default, Debug)]
 pub struct MethodDescription<'a> {
-    name: &'a str,
+    name: BigIdentifier<'a>,
     pub arguments: SmallVec<[(ValueType<'a>, &'a str); 16]>,
     output: ValueType<'a>,
     abstrct: bool,
@@ -615,24 +623,22 @@ pub struct MethodDescription<'a> {
     body: Node<'a>,
 }
 
-pub struct BigIdentifier<'a>(Vec<&'a str>);
-impl Debug for BigIdentifier<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_fmt(format_args!("{}", self.0.join("::")))
-    }
-}
+pub type BigIdentifier<'a> = Vec<&'a str>;
 
 pub struct Classes<'a> {
-    classes: Vec<ClassDescription<'a>>,
-    imports: Vec<BigIdentifier<'a>>,
+    pub classes: Vec<ClassDescription<'a>>,
+    pub imports: Vec<BigIdentifier<'a>>,
+    pub package: BigIdentifier<'a>,
 }
 
 impl DrawTree for Classes<'_> {
     fn draw_tree(&self) {
+        println!("package {}", self.package.display());
+        println!("|");
         for import in &self.imports {
-            println!("import {:?}", import)
+            println!("| \"{}\" is used here as \"{}\"", import.last().unwrap(), import.display());
         }
-        println!();
+        println!("|");
         self.classes.draw_tree();
     }
 
@@ -643,9 +649,80 @@ impl DrawTree for Classes<'_> {
 
 impl<'a> Parser<'a> {
     pub fn parse(&mut self) -> Classes<'a> {
+        self.resolve_big_identifiers();
         self.resolve_types();
         self.index = 0;
         self.get_classes()
+    }
+
+    fn resolve_big_identifiers(&mut self) {
+        self.index = 0;
+        let mut eliminated: Vec<usize> = Vec::new();
+        let mut added: Vec<(usize, Lexicon)> = Vec::new();
+
+        let mut current: BigIdentifier = Default::default();
+        let mut expect_ident = true;
+
+        let splitter =  self.config.import_splitter;
+
+        while let Some(token) = self.next_token() {
+            match &token.value{
+                Identifier(a) => {
+                    if expect_ident {
+                        current.push(*a);
+                        expect_ident = false;
+                        eliminated.push(self.index-1);
+                    } else if !current.is_empty() {
+                        expect_ident = true;
+                        let mut clone = token.clone();
+                        clone.value = BIdentifier(current);
+                        added.push((self.index-1, clone));
+                        current = BigIdentifier::default();
+                        self.index -= 1;
+                    }
+                }
+                a => {
+                        if let SyntaxSymbol(a) = a{
+                            if *a == splitter{
+                                expect_ident = true;
+                                eliminated.push(self.index-1);
+                                continue;
+                            }
+                        }
+                        if !current.is_empty() {
+                            expect_ident = true;
+                            let mut clone = token.clone();
+                            clone.value = BIdentifier(current);
+                            added.push((self.index-1, clone));
+                            current = BigIdentifier::default();
+                        }
+
+                }
+            }
+        }
+
+        for i in eliminated {
+            if let Some(a) = self.source.get_mut(i) {
+                *a = a.clone().none()
+            }
+        }
+        let mut c = 0;
+        for t in added {
+            let i = t.0;
+            let l = t.1;
+            self.source.insert(i + c, l);
+            c += 1;
+        }
+        c = 0;
+        for i in 0..self.source.len() {
+            if let Some(a) = self.source.get(i - c) {
+                if let NoToken = a.value {
+                    self.source.remove(i - c);
+                    c += 1;
+                }
+            }
+        }
+
     }
 
     fn resolve_types(&mut self) {
@@ -659,10 +736,10 @@ impl<'a> Parser<'a> {
                 Keyword(Class) | SyntaxSymbol("<") => terminated = false,
                 _ => {}
             }
-            if let Identifier(_) | Primitive(_) = token.value {
+            if let BIdentifier(_) | Primitive(_) = token.value {
+                println!("{:?}", token.value);
                 if terminated {
                     let assignment = self.peek_assignment();
-
                     if assignment {
                         terminated = false;
                         let mut token = clone;
@@ -683,7 +760,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type(&mut self) -> Option<ValueType<'a>> {
-        let mut name = "";
+        let mut name: BigIdentifier = BigIdentifier::default();
         let mut out = None;
         let mut expect_closing = false;
         self.index -= 1;
@@ -693,13 +770,13 @@ impl<'a> Parser<'a> {
             println!("text: {}", token.text);
             match &token.value {
                 Primitive(p) => {
-                    name = "_";
+                    name = BigIdentifier::default();
                     out = Some(p.clone());
                 }
                 SyntaxSymbol("<") => {
                     if let Some(_) = out {
                         let a = self.parse_generics();
-                        out = Some(PointerWithGenerics(name, a));
+                        out = Some(PointerWithGenerics(name.clone(), a));
                     }
                 }
                 SyntaxSymbol("[") => expect_closing = true,
@@ -709,12 +786,12 @@ impl<'a> Parser<'a> {
                         expect_closing = false;
                     }
                 }
-                Identifier(a) => {
-                    println!("identifier {a}");
+                BIdentifier(a) => {
+                    println!("identifier {a:?}");
                     if name.is_empty() {
                         println!("isempty");
-                        name = a;
-                        out = Some(Pointer(name))
+                        name = a.clone();
+                        out = Some(Pointer(name.clone()))
                     } else {
                         println!("isnotempty");
                         break 'm;
@@ -736,7 +813,7 @@ impl<'a> Parser<'a> {
                 Primitive(t) => {
                     out.push(t.clone());
                 }
-                Identifier(t) => {
+                BIdentifier(_) => {
                     println!("generics encountered");
                     let typ = self.parse_type();
                     if let Some(typ) = typ {
@@ -768,7 +845,7 @@ impl<'a> Parser<'a> {
                 depth -= 1;
             }
             if depth == 0 {
-                if let Identifier(..) = token.value {
+                if let BIdentifier(..) = token.value {
                     ident_count += 1;
                 }
                 steps += 1;
@@ -804,34 +881,33 @@ impl<'a> Parser<'a> {
         out
     }
 
-    fn parse_import(&mut self, vec: &mut Vec<BigIdentifier<'a>>) {
-        let mut new = BigIdentifier(Vec::new());
-        while let Some(token) = self.next_token() {
-            if let Identifier(a) = token.value {
-                if !a.is_empty() {
-                    new.0.push(a);
-                }
-            } else if let SyntaxSymbol(a) = token.value {
-                if a != self.config.import_splitter {
-                    vec.push(new);
-                    return;
-                }
+    fn parse_import(&mut self) -> Option<BigIdentifier<'a>> {
+        let mut out = None;
+        if let Some(token) = self.next_token() {
+            if let BIdentifier(a) = &token.value {
+                out = Some(a.clone());
             }
         }
+        self.index += 1;
+        out
     }
 
     fn get_classes(&mut self) -> Classes<'a> {
+        let mut package = BigIdentifier::default();
         let mut imports = Vec::new();
         let mut classes = Vec::new();
         let mut current = ClassDescription::new();
         let mut class_keyword = false;
         while let Some(token) = self.next_token() {
-            match token.value {
+            match &token.value {
                 SyntaxSymbol("<") => {
                     self.parse_generics_template(&mut current.generics);
                 }
                 Keyword(Import) => {
-                    self.parse_import(&mut imports);
+                    let a = self.parse_import();
+                    if let Some(a) = a {
+                        imports.push(a);
+                    }
                 }
                 Keyword(Class) => {
                     class_keyword = true;
@@ -847,36 +923,43 @@ impl<'a> Parser<'a> {
                     }
                     self.depth += 1;
                     self.put_methods_fields(
-                        current.name,
+                        &current.name,
                         &mut current.methods,
                         &mut current.fields,
                     );
                     classes.push(current);
                     current = ClassDescription::new();
                 }
+                Keyword(Package) => {
+                    let a = self.parse_import();
+
+                    if let Some(a) = a {
+                        package = a;
+                    }
+                }
                 Keyword(Abstract) => current.abstrct = true,
                 Keyword(Static) => current.finl = true,
                 Keyword(Final) => current.finl = true,
 
-                Identifier(name) => {
-                    current.name = name;
+                BIdentifier(name) => {
+                    current.name = name.clone();
                 }
                 _ => Global::error(format_args!("p1 unexpected token: \"{}\"", token.text)),
             }
         }
-        Classes { classes, imports }
+        Classes { classes, imports, package }
     }
 
     fn parse_generics_template(&mut self, vec: &mut Vec<&'a str>) {
         while let Some(token) = self.next_token() {
-            match token.value {
+            match &token.value {
                 SyntaxSymbol(",") => {}
                 SyntaxSymbol(">") => {
                     println!("exit");
                     return;
                 }
-                Identifier(name) => {
-                    vec.push(name);
+                BIdentifier(name) => {
+                    vec.push(name.first().unwrap());
                 }
                 _ => Global::error(format_args!("p9 unexpected token: \"{}\"", token.text)),
             }
@@ -885,13 +968,14 @@ impl<'a> Parser<'a> {
 
     fn put_methods_fields(
         &mut self,
-        class_name: &'a str,
+        class_name: &BigIdentifier<'a>,
         methods: &mut Vec<MethodDescription<'a>>,
         fields: &mut Vec<FieldDescription<'a>>,
     ) {
         let mut type_found = false;
         let mut current = SemiDescription::new();
         while let Some(token) = self.next_token() {
+            println!("token: {:?}", token.value);
             match &token.value {
                 Keyword(EnterScope) => {
                     self.parse_block(&mut current.body);
@@ -925,12 +1009,16 @@ impl<'a> Parser<'a> {
                     type_found = true;
                     current.typ = typ.clone();
                 }
-                Identifier(text) => {
+                BIdentifier(text) => {
+                    print!("{} ", text.display());
+
                     if !type_found {
+                        println!("is type");
                         type_found = true;
-                        current.typ = Pointer(text);
+                        current.typ = Pointer(text.clone());
                     } else {
-                        current.name = text;
+                        println!("is name");
+                        current.name = text.clone();
                     }
                 }
                 SyntaxSymbol("<") => self.parse_generics_template(&mut current.generics),
@@ -940,7 +1028,9 @@ impl<'a> Parser<'a> {
                     current.method = true;
                     current.arguments = self.parse_arguments();
                     if !current.statc {
-                        current.arguments.insert(0, (Pointer(class_name), "this"))
+                        current
+                            .arguments
+                            .insert(0, (Pointer(class_name.clone()), "this"))
                     }
                     type_found = true;
                 }
@@ -973,7 +1063,8 @@ impl<'a> Parser<'a> {
                     current.0 = self.parse_type().unwrap();
                     type_found = true;
                 }
-                Identifier(text) => {
+                BIdentifier(text) => {
+                    let text = text.first().unwrap();
                     if !type_found {
                         type_found = true;
                         current.0 = self.parse_type().unwrap();
@@ -1189,7 +1280,7 @@ impl<'a> Parser<'a> {
                     if let Some(a) = a.to_node() {
                         out.push(a)
                     } else {
-                        Global::error(format_args!("p6 unexpected token \"{}\"", token.text))
+                        Global::error(format_args!("p6 unexpected token \"{:?}\"", token))
                     }
                 }
             }

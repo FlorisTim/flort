@@ -47,7 +47,8 @@ impl<'a> Config<'a> {
                 ("abstract", Abstract),
                 ("final", Final),
                 ("static", Static),
-                ("import", Import)
+                ("import", Import),
+                ("package", Package),
             ]),
             complex_symbols: &[
                 "+=", "-=", "/=", "^=", ">>=", "<<=", "~=", "..", "==", "!=", ">=", "<=", "=>",

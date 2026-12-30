@@ -1,30 +1,29 @@
 mod compiler;
+mod compiler_config;
 pub mod graphicslang;
 mod layoutparser;
-mod compiler_config;
 
 pub use compiler::*;
 
-use crate::graphicslang::{GraphicDrawer, GraphicParser};
-use macroquad::prelude::*;
-use std::fs;
-use num_traits::Num;
 use crate::compiler_config::Config;
+use crate::graphicslang::{GraphicDrawer, GraphicParser};
 use crate::layoutparser::LayoutParser;
 use crate::lexer::Lexer;
 use crate::parser::{DrawTree, Parser};
+use macroquad::prelude::*;
+use num_traits::Num;
+use std::fs;
 
 
 #[macroquad::main("Sketch")]
 async fn main() {
-
     let file = fs::read_to_string("source/code/test.java").unwrap();
 
-    let c =  &Config::default();
+    let c = &Config::default();
 
     let a = Lexer::new(&*file, c).lex();
 
-    let mut b = Parser::new(a, c);
+    let mut b = Parser::new(a, &c);
     let b = b.parse();
 
     println!();
@@ -34,9 +33,6 @@ async fn main() {
     println!();
     println!("-----------------------------------------------");
     println!();
-    
-
-    println!("{:?}", f64::from_str_radix("10E-10",10));
 
 
     let mut gdrawer = GraphicDrawer::new();

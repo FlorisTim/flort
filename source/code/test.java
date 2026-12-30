@@ -1,1 +1,1 @@
-import something :: a ; class b { void c ( ) { a ( 2 ) } }
+package a :: b ; import something :: method ; class c < T > { Fn e = ( int a , int b ) -> { return a + b } ; }

@@ -1,7 +1,7 @@
 use crate::compiler_config::{Config, Global};
 use crate::lexer::LexerType::*;
 use crate::lexer::ValueType::*;
-use crate::parser::Node;
+use crate::parser::{BigIdentifier, Node};
 use num_traits::Num;
 use smallvec::SmallVec;
 use std::fmt::Debug;
@@ -28,14 +28,15 @@ pub enum ValueType<'a> {
     Char,
     #[default]
     Void,
-    Pointer(&'a str),
-    PointerWithGenerics(&'a str, Vec<ValueType<'a>>),
+    Pointer(BigIdentifier<'a>),
+    PointerWithGenerics(BigIdentifier<'a>, Vec<ValueType<'a>>),
     Array(Box<ValueType<'a>>),
 }
 
 #[derive(Debug, Copy, Clone)]
 pub enum Keyword {
     If,
+    Package,
     Else,
     While,
     For,
@@ -77,6 +78,8 @@ pub enum LexerType<'a> {
     SyntaxSymbol(&'a str), //like + or - or *, only a str because the examples listed can all be unary too.. so not determining the meaning here.
     Primitive(ValueType<'a>),
     GenericTemplate(&'a [&'a str]),
+    BIdentifier(BigIdentifier<'a>),
+    NoToken
 }
 
 impl<'a> LexerType<'a> {
@@ -86,10 +89,11 @@ impl<'a> LexerType<'a> {
             Float(a, b) => Some(Node::Float(*a, b.clone())),
             LexerType::String(a, b) => Some(Node::String(*a, *b)),
             LexerType::Char(a) => Some(Node::Char(*a)),
-            Identifier(a) => Some(Node::Identifier(*a)),
+            BIdentifier(a) => Some(Node::Identifier(a.clone())),
             LexerType::Bool(a) => Some(Node::Bool(*a)),
             Primitive(a) => Some(Node::Type(a.clone())),
             Null => Some(Node::Null),
+
             Keyword(a) => match a {
                 Keyword::If => Some(Node::If(DN.boxed(), DN.boxed())),
                 Keyword::Else => Some(Node::Else(DN.boxed())),
@@ -118,6 +122,15 @@ pub struct Lexicon<'a> {
     pub index_start: usize,
     pub index_end: usize,
 }
+
+impl<'a> Lexicon<'a>{
+    pub fn none(mut self) -> Lexicon<'a>{
+        self.value = NoToken;
+        self
+    }
+
+}
+
 pub struct Lexer<'a> {
     config: &'a Config<'a>,
     source: &'a str,
