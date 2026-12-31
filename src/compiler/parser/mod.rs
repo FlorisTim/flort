@@ -7,7 +7,7 @@ use crate::lexer::{DN, LexerType};
 use crate::lexer::{Lexicon, ValueType};
 use crate::parser::Node::BinaryOp;
 use crate::parser::Operation::{FunctionCall, Index};
-use smallvec::{smallvec, SmallVec};
+use smallvec::{SmallVec, smallvec};
 use std::collections::HashMap;
 use std::default::Default;
 use std::fmt::{Debug, Display, Formatter};
@@ -95,7 +95,7 @@ impl DrawTree for Vec<MethodDescription<'_>> {
         self.draw_tree()
     }
 }
-trait Disp{
+trait Disp {
     fn display(&self) -> std::string::String;
 }
 impl Disp for Vec<&str> {
@@ -285,10 +285,10 @@ pub enum Node<'a> {
     BinaryOp(Operation, Box<Node<'a>>, Box<Node<'a>>),
     LeftUnaryOp(Operation, Box<Node<'a>>),
     RightUnaryOp(Operation, Box<Node<'a>>),
-    Integer(i128, ValueType<'a>), // like 5 or 0x3
-    Float(f64, ValueType<'a>),    // like 5.0
-    String(&'a str, usize),       // raw strings, and their type
-    Char(&'a str),                // chars
+    Integer(i128, ValueType<'a>),  // like 5 or 0x3
+    Float(f64, ValueType<'a>),     // like 5.0
+    String(&'a str, usize),        // raw strings, and their type
+    Char(&'a str),                 // chars
     Identifier(BigIdentifier<'a>), //identifiers like custom types, method and variable names or anything unknown
     Bool(bool),
     Null,
@@ -634,9 +634,12 @@ pub struct Classes<'a> {
 impl DrawTree for Classes<'_> {
     fn draw_tree(&self) {
         println!("package {}", self.package.display());
-        println!("|");
         for import in &self.imports {
-            println!("| \"{}\" is used here as \"{}\"", import.last().unwrap(), import.display());
+            println!(
+                "| \"{}\" is used here as \"{}\"",
+                import.last().unwrap(),
+                import.display()
+            );
         }
         println!("|");
         self.classes.draw_tree();
@@ -663,40 +666,39 @@ impl<'a> Parser<'a> {
         let mut current: BigIdentifier = Default::default();
         let mut expect_ident = true;
 
-        let splitter =  self.config.import_splitter;
+        let splitter = self.config.import_splitter;
 
         while let Some(token) = self.next_token() {
-            match &token.value{
+            match &token.value {
                 Identifier(a) => {
                     if expect_ident {
                         current.push(*a);
                         expect_ident = false;
-                        eliminated.push(self.index-1);
+                        eliminated.push(self.index - 1);
                     } else if !current.is_empty() {
                         expect_ident = true;
                         let mut clone = token.clone();
                         clone.value = BIdentifier(current);
-                        added.push((self.index-1, clone));
+                        added.push((self.index - 1, clone));
                         current = BigIdentifier::default();
                         self.index -= 1;
                     }
                 }
                 a => {
-                        if let SyntaxSymbol(a) = a{
-                            if *a == splitter{
-                                expect_ident = true;
-                                eliminated.push(self.index-1);
-                                continue;
-                            }
-                        }
-                        if !current.is_empty() {
+                    if let SyntaxSymbol(a) = a {
+                        if *a == splitter {
                             expect_ident = true;
-                            let mut clone = token.clone();
-                            clone.value = BIdentifier(current);
-                            added.push((self.index-1, clone));
-                            current = BigIdentifier::default();
+                            eliminated.push(self.index - 1);
+                            continue;
                         }
-
+                    }
+                    if !current.is_empty() {
+                        expect_ident = true;
+                        let mut clone = token.clone();
+                        clone.value = BIdentifier(current);
+                        added.push((self.index - 1, clone));
+                        current = BigIdentifier::default();
+                    }
                 }
             }
         }
@@ -722,11 +724,6 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-
-        for i in &self.source{
-            println!("{:?}", i.value);
-        }
-
     }
 
     fn resolve_types(&mut self) {
@@ -741,7 +738,6 @@ impl<'a> Parser<'a> {
                 _ => {}
             }
             if let BIdentifier(_) | Primitive(_) = token.value {
-                println!("{:?}", token.value);
                 if terminated {
                     let assignment = self.peek_assignment();
                     if assignment {
@@ -768,10 +764,8 @@ impl<'a> Parser<'a> {
         let mut out = None;
         let mut expect_closing = false;
         self.index -= 1;
-        println!("starting");
 
         'm: while let Some(token) = self.next_token() {
-            println!("text: {}", token.text);
             match &token.value {
                 Primitive(p) => {
                     name = BigIdentifier::default();
@@ -791,13 +785,10 @@ impl<'a> Parser<'a> {
                     }
                 }
                 BIdentifier(a) => {
-                    println!("identifier {a:?}");
                     if let None = out {
-                        println!("isempty");
                         name = a.clone();
                         out = Some(Pointer(name.clone()))
                     } else {
-                        println!("isnotempty");
                         break 'm;
                     }
                 }
@@ -818,7 +809,6 @@ impl<'a> Parser<'a> {
                     out.push(t.clone());
                 }
                 BIdentifier(_) => {
-                    println!("generics encountered");
                     let typ = self.parse_type();
                     if let Some(typ) = typ {
                         out.push(typ);
@@ -951,7 +941,11 @@ impl<'a> Parser<'a> {
                 _ => Global::error(format_args!("p1 unexpected token: \"{}\"", token.text)),
             }
         }
-        Classes { classes, imports, package }
+        Classes {
+            classes,
+            imports,
+            package,
+        }
     }
 
     fn parse_generics_template(&mut self, vec: &mut Vec<&'a str>) {
@@ -959,7 +953,6 @@ impl<'a> Parser<'a> {
             match &token.value {
                 SyntaxSymbol(",") => {}
                 SyntaxSymbol(">") => {
-                    println!("exit");
                     return;
                 }
                 BIdentifier(name) => {
@@ -979,7 +972,6 @@ impl<'a> Parser<'a> {
         let mut type_found = false;
         let mut current = SemiDescription::new();
         while let Some(token) = self.next_token() {
-            println!("token: {:?}", token.value);
             match &token.value {
                 Keyword(EnterScope) => {
                     self.parse_block(&mut current.body);
@@ -1014,14 +1006,10 @@ impl<'a> Parser<'a> {
                     current.typ = typ.clone();
                 }
                 BIdentifier(text) => {
-                    print!("{} ", text.display());
-
                     if !type_found {
-                        println!("is type");
                         type_found = true;
                         current.typ = Pointer(text.clone());
                     } else {
-                        println!("is name");
                         current.name = text.clone();
                     }
                 }

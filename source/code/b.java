@@ -1,0 +1,1 @@
+package b ; import a :: Test ; class Second { Test a ; } 

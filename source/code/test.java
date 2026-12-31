@@ -1,1 +1,0 @@
-package a :: b ; import something :: method ; class c < T > { Integer call ( int a , int b ) { e ( a , b ) } }

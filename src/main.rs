@@ -8,32 +8,35 @@ pub use compiler::*;
 use crate::compiler_config::Config;
 use crate::graphicslang::{GraphicDrawer, GraphicParser};
 use crate::layoutparser::LayoutParser;
-use crate::lexer::Lexer;
-use crate::parser::{DrawTree, Parser};
 use macroquad::prelude::*;
-use num_traits::Num;
 use std::fs;
+use std::fs::{FileType, ReadDir};
+
+fn add_folder(dir: ReadDir, vec: &mut Vec<String>){
+    for file in dir{
+        if let Ok(file) = file{
+            if file.path().is_file(){
+                vec.push(file.path().into_string().unwrap());
+            } else if file.path().is_dir(){
+                add_folder(fs::read_dir(file.path()).unwrap(), vec);
+            }
+        }
+    }
+}
 
 
 #[macroquad::main("Sketch")]
 async fn main() {
-    let file = fs::read_to_string("source/code/test.java").unwrap();
 
-    let c = &Config::default();
+    let mut paths: Vec<String> = Vec::new();
 
-    let a = Lexer::new(&*file, c).lex();
+    if let Ok(dir) =  fs::read_dir("source/code/"){
+        add_folder(dir, &mut paths);
+    } else {
+        println!("No code directory found");
+    }
 
-    let mut b = Parser::new(a, &c);
-    let b = b.parse();
-
-    println!();
-    println!("-----------------------------------------------");
-    println!();
-    b.draw_tree();
-    println!();
-    println!("-----------------------------------------------");
-    println!();
-
+    compile(paths, &Config::default());
 
     let mut gdrawer = GraphicDrawer::new();
     let mut gparser = GraphicParser::new();
