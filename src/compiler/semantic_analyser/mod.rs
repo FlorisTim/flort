@@ -1,8 +1,8 @@
-use std::rc::Rc;
+
 use crate::compiler_config::{Config, Global};
 use crate::lexer::ValueType;
 use crate::lexer::ValueType::*;
-use crate::parser::{BigIdentifier, Classes, IdentifierType, Node};
+use crate::parser::{BigIdentifier, Classes, Node};
 
 
 pub struct SemanticAnalyser<'a> {
@@ -73,11 +73,10 @@ impl <'a> SemanticAnalyser<'a> {
                     }
                 }
                 let mut valid: bool = false;
-                types.iter().for_each(|(ident, public)| {valid |= *public && ident.equals(a)});
-                if !a.starts_with(package.0) && !valid  {
+                types.iter().for_each(|(ident, public)| {valid |= (*public || !a.starts_with(package.0)) && ident.equals(a)});
+                if  !valid  {
                     Global::error(format_args!("use of invalid or private type {a:?}"));
                 }
-
                 if let PointerWithGenerics(_, g) = value{
                     for value in g {
                         Self::resolve_type(package, types, value)
