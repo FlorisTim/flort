@@ -11,7 +11,7 @@ use smallvec::{SmallVec, smallvec};
 use std::collections::HashMap;
 use std::default::Default;
 use std::fmt::{Debug, Display, Formatter};
-use std::ops::Deref;
+
 
 pub struct Parser<'a> {
     config: &'a Config<'a>,
@@ -29,7 +29,7 @@ impl DrawTree for Vec<ClassDescription<'_>> {
     fn draw_tree(&self) {
         for class in self.iter() {
             if class.generics.is_empty() {
-                println!("|-> {}", class.name.display());
+                print!("|-> {}", class.name.display());
             } else {
                 print!("|-> {} <", class.name.display());
                 let mut count = 1;
@@ -41,8 +41,13 @@ impl DrawTree for Vec<ClassDescription<'_>> {
                     }
                     count += 1;
                 }
-                println!(">");
+                print!(">");
             }
+            if class.abstrct {print!(" (abstract)")}
+            if class.finl {print!(" (final)")}
+            if class.public {print!(" (public)")}
+            if !class.public {print!(" (private)")}
+            println!();
             class.fields.draw_tree();
             class.methods.draw_tree();
             println!("|   ");
@@ -499,13 +504,13 @@ impl Default for Node<'_> {
 
 #[derive(Default, Debug)]
 pub struct ClassDescription<'a> {
-    name: BigIdentifier<'a>,
-    fields: Vec<FieldDescription<'a>>,
-    methods: Vec<MethodDescription<'a>>,
-    generics: Vec<&'a str>,
-    abstrct: bool,
-    public: bool,
-    finl: bool,
+    pub name: BigIdentifier<'a>,
+    pub fields: Vec<FieldDescription<'a>>,
+    pub methods: Vec<MethodDescription<'a>>,
+    pub generics: Vec<&'a str>,
+    pub abstrct: bool,
+    pub public: bool,
+    pub finl: bool,
 }
 impl<'a> ClassDescription<'a> {
     pub fn new() -> ClassDescription<'a> {
@@ -574,13 +579,13 @@ impl<'a> SemiDescription<'a> {
 }
 #[derive(Default, Debug)]
 pub struct FieldDescription<'a> {
-    name: BigIdentifier<'a>,
-    typ: ValueType<'a>,
-    abstrct: bool,
-    public: bool,
-    statc: bool,
-    finl: bool,
-    value: Node<'a>,
+    pub name: BigIdentifier<'a>,
+    pub typ: ValueType<'a>,
+    pub abstrct: bool,
+    pub public: bool,
+    pub statc: bool,
+    pub finl: bool,
+    pub value: Node<'a>,
 }
 
 impl<'a> FieldDescription<'a> {
@@ -613,17 +618,129 @@ impl<'a> MethodDescription<'a> {
 }
 #[derive(Default, Debug)]
 pub struct MethodDescription<'a> {
-    name: BigIdentifier<'a>,
+    pub name: BigIdentifier<'a>,
     pub arguments: SmallVec<[(ValueType<'a>, BigIdentifier<'a>); 16]>,
-    output: ValueType<'a>,
-    abstrct: bool,
-    public: bool,
-    statc: bool,
-    generics: Vec<&'a str>,
-    body: Node<'a>,
+    pub output: ValueType<'a>,
+    pub abstrct: bool,
+    pub public: bool,
+    pub statc: bool,
+    pub generics: Vec<&'a str>,
+    pub body: Node<'a>,
 }
 
-pub type BigIdentifier<'a> = Vec<&'a str>;
+#[derive(Debug, Clone, Default)]
+pub enum IdentifierType {
+    Type,
+    Identifier,
+    #[default]
+    Unknown,
+}
+
+#[derive(Clone, Default)]
+pub struct BigIdentifier<'a> {
+    pub value: Vec<&'a str>,
+    pre_inserted: usize
+}
+
+
+
+impl Debug for BigIdentifier<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_fmt(format_args!("{}", self.value.join("::")))
+    }
+}
+impl<'a> BigIdentifier<'a> {
+    pub fn equals(&self, other: &BigIdentifier) -> bool {
+        self.value.eq(&other.value)
+    }
+    pub fn ends_with_str(&self, other: &str) -> bool {
+        self.value.ends_with(&[other])
+    }
+    pub fn ends_with(&self, other: &BigIdentifier<'a>) -> bool {
+        self.value.ends_with(&other.value)
+    }
+    pub fn starts_with(&self, other: &BigIdentifier<'a>) -> bool {
+        self.value.starts_with(&other.value)
+    }
+    pub fn without_last(&mut self) -> &BigIdentifier<'a> {
+        self.value.pop();
+        self
+    }
+    pub fn from_str(str: &str) -> BigIdentifier {
+        BigIdentifier { value: vec![str], pre_inserted: 0 }
+    }
+    pub fn new() -> BigIdentifier<'a> {
+        BigIdentifier { value: Vec::new(), pre_inserted: 0 }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.value.is_empty()
+    }
+    pub fn first(&self) -> Option<&&'a str> {
+        self.value.first()
+    }
+    pub fn last(&self) -> Option<&&'a str> {
+        self.value.last()
+    }
+    pub fn display(&self) -> std::string::String {
+        if self.is_empty() {
+            "<unnamed>".to_owned()
+        } else {
+            self.value.display()
+        }
+    }
+    pub fn push(&mut self, s: &'a str) {
+        self.value.push(s);
+    }
+
+    pub fn pre_insert_without_last(&mut self, ident: &BigIdentifier<'a>) -> &Self {
+        let mut offset: usize = 0;
+        for str in &ident.value {
+            if offset + 1 == ident.value.len(){
+                continue;
+            }
+            self.pre_inserted += 1;
+            self.value.insert(offset, str);
+            offset += 1;
+
+        }
+        self
+    }
+
+    pub fn pre_insert(&mut self, ident: &BigIdentifier<'a>) -> &Self {
+        let mut offset: usize = 0;
+        for str in &ident.value {
+            self.pre_inserted += 1;
+            self.value.insert(offset, str);
+            offset += 1;
+        }
+        self
+    }
+
+    pub fn revert_insert(&mut self) -> &Self{
+        while self.pre_inserted > 0 {
+            self.pre_inserted -= 1;
+            self.value.remove(0);
+        }
+        self
+    }
+
+}
+
+pub trait BigIdentHelpers {
+    fn is_unnamed(&self) -> bool;
+}
+
+impl<'a> BigIdentHelpers for BigIdentifier<'a> {
+    fn is_unnamed(&self) -> bool {
+        if self.is_empty() {
+            true
+        } else if self.first().unwrap().is_empty() {
+            true
+        } else {
+            false
+        }
+    }
+}
 
 pub struct Classes<'a> {
     pub classes: Vec<ClassDescription<'a>>,
@@ -631,15 +748,12 @@ pub struct Classes<'a> {
     pub package: BigIdentifier<'a>,
 }
 
+
 impl DrawTree for Classes<'_> {
     fn draw_tree(&self) {
         println!("package {}", self.package.display());
         for import in &self.imports {
-            println!(
-                "| \"{}\" is used here as \"{}\"",
-                import.last().unwrap(),
-                import.display()
-            );
+            println!("| \"{}\": \"{}\"", import.last().unwrap(), import.display());
         }
         println!("|");
         self.classes.draw_tree();
@@ -848,7 +962,7 @@ impl<'a> Parser<'a> {
                     if if let Some(Operation::Assignment) = op {
                         true
                     } else {
-                        a == "("
+                        a == "(" || a == ";"
                     } {
                         self.index = index;
                         return if ident_count == 1 { true } else { false };
@@ -921,6 +1035,9 @@ impl<'a> Parser<'a> {
                         &mut current.methods,
                         &mut current.fields,
                     );
+                    if package.is_empty(){
+                        current.public = true;
+                    }
                     classes.push(current);
                     current = ClassDescription::new();
                 }
@@ -1020,9 +1137,10 @@ impl<'a> Parser<'a> {
                     current.method = true;
                     current.arguments = self.parse_arguments();
                     if !current.statc {
-                        current
-                            .arguments
-                            .insert(0, (Pointer(class_name.clone()), vec!["this"]))
+                        current.arguments.insert(
+                            0,
+                            (Pointer(class_name.clone()), BigIdentifier::from_str("this")),
+                        )
                     }
                     type_found = true;
                 }

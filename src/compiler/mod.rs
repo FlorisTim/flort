@@ -24,7 +24,8 @@ pub fn compile(files: Vec<String>, config: &Config) {
         classes.push(b);
     }
 
-    let c = SemanticAnalyser::new(classes).analyse();
+    let c = SemanticAnalyser::new(classes, config).analyse();
+
 
     println!();
     println!("------------------AST------------------");

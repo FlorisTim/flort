@@ -1,1 +1,1 @@
-package b ; import a :: Test ; class Second { Test a ; } 
+package b ; class Test { a :: Main a ; }

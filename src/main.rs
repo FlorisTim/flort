@@ -11,6 +11,7 @@ use crate::layoutparser::LayoutParser;
 use macroquad::prelude::*;
 use std::fs;
 use std::fs::{FileType, ReadDir};
+use crate::parser::BigIdentifier;
 
 fn add_folder(dir: ReadDir, vec: &mut Vec<String>){
     for file in dir{

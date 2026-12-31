@@ -1,1 +1,1 @@
-package a :: b ; class Test { }
+package a ; public class Main { static void a ( ) { } }
