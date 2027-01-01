@@ -1,5 +1,6 @@
 use std::fs;
-use crate::compiler_config::Config;
+use colored::Colorize;
+use crate::compiler_config::{Config, Global, WARN_COUNT};
 use crate::lexer::Lexer;
 use crate::parser::{Classes, DrawTree, Parser};
 use crate::semantic_analyser::SemanticAnalyser;
@@ -26,8 +27,12 @@ pub fn compile(files: Vec<String>, config: &Config) {
 
     let c = SemanticAnalyser::new(classes, config).analyse();
 
-
+    let warns = unsafe {WARN_COUNT};
     println!();
+    if warns > 0 {
+        println!("---------------------------------------");
+        println!(" {} {}{}", warns, "Warning".bright_yellow(), if warns != 1 { "s" } else { "" }.yellow());
+    }
     println!("------------------AST------------------");
     for class in c{
         println!();

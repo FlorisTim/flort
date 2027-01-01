@@ -1,1 +1,0 @@
-package b ; import a :: Main ; class Test { Main a ; }

@@ -10,8 +10,8 @@ use crate::parser::Operation::{FunctionCall, Index};
 use smallvec::{SmallVec, smallvec};
 use std::collections::HashMap;
 use std::default::Default;
-use std::fmt::{Debug, Display, Formatter};
-
+use std::fmt::{Arguments, Debug, Display, Formatter};
+use colored::Colorize;
 
 pub struct Parser<'a> {
     config: &'a Config<'a>,
@@ -43,10 +43,18 @@ impl DrawTree for Vec<ClassDescription<'_>> {
                 }
                 print!(">");
             }
-            if class.abstrct {print!(" (abstract)")}
-            if class.finl {print!(" (final)")}
-            if class.public {print!(" (public)")}
-            if !class.public {print!(" (private)")}
+            if class.abstrct {
+                print!(" (abstract)")
+            }
+            if class.finl {
+                print!(" (final)")
+            }
+            if class.public {
+                print!(" (public)")
+            }
+            if !class.public {
+                print!(" (private)")
+            }
             println!();
             class.fields.draw_tree();
             class.methods.draw_tree();
@@ -195,7 +203,7 @@ impl DrawTree for Node<'_> {
 
 #[derive(Debug, Clone)]
 pub struct Block<'a> {
-    nodes: Vec<Node<'a>>,
+    pub nodes: Vec<Node<'a>>,
 }
 
 impl<'a> Block<'a> {
@@ -283,7 +291,7 @@ impl Operation {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Node<'a> {
     Block(Block<'a>),
     TempOp(&'a str),
@@ -306,9 +314,104 @@ pub enum Node<'a> {
     Else(Box<Node<'a>>),
     Elif(Box<Node<'a>>, Box<Node<'a>>),
     ArgumentSeparator,
-    Return,
+    Return(Box<Node<'a>>),
     Arguments(Vec<Node<'a>>),
-    GenericTemplate(Vec<&'a str>),
+    Cast(Box<Node<'a>>, ValueType<'a>),
+}
+
+impl ValueType<'_>{
+    pub fn coercible(&self, typ: &ValueType) -> bool{
+        let a = self.metatype() + typ.metatype();
+        self.metatype() == typ.metatype() ||
+            a > 0 && a < 3
+    }
+
+
+    pub fn metatype(&self) -> u8{
+        match self{
+            ValueType::U8 => {0}
+            ValueType::U16 => {0}
+            ValueType::U32 => {0}
+            ValueType::U64 => {0}
+            ValueType::U128 => {0}
+            ValueType::I8 => {0}
+            ValueType::I16 => {0}
+            ValueType::I32 => {0}
+            ValueType::I64 => {0}
+            ValueType::I128 => {0}
+            ValueType::F32 => {1}
+            ValueType::F64 => {1}
+            ValueType::Bool => {2}
+            _ => 3,
+        }
+    }
+}
+
+impl<'a> Node<'a> {
+    pub fn try_coerce_to(&mut self, typ: &ValueType<'a>) -> bool {
+        println!("coerce {:?} to {:?}",self, typ);
+        let metatype: u8 = typ.metatype();
+        match self{
+            Node::Float(a,b) => {
+                *self = if metatype == 0 {
+                    Node::Integer(*a as i128, typ.clone())
+                } else if metatype == 1 {
+                    Node::Float(*a as f64, typ.clone())
+                } else {return false;}
+            }
+            Node::Integer(a,b) => {
+                *self = if metatype == 0 {
+                    Node::Integer(*a as i128, typ.clone())
+                } else if metatype == 1 {
+                    Node::Float(*a as f64, typ.clone())
+                } else if metatype == 2 {
+                    Node::Bool(*a > 0)
+                }
+                else {return false;}
+            }
+            Node::Bool(a) => {
+                *self = if metatype == 0 {
+                    Node::Integer(*a as i128, typ.clone())
+                } else if metatype == 2{
+                    Node::Bool(*a)
+                }
+                else {return false;}
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+impl Debug for Node<'_>{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Node::Block(a) => {write!(f, "block {:?}", a.nodes)}
+            Node::TempOp(_) => {write!(f, "?")}
+            BinaryOp(a, b, c) => {write!(f, "( {:?} on {:?} and {:?} )", a, b, c) }
+            Node::LeftUnaryOp(a,b) => {write!(f, "{:?} applied to {:?}", a, b) }
+            Node::RightUnaryOp(a, b) => {write!(f, "{:?} applied to {:?}", a, b) }
+            Node::Integer(v, t) =>  {write!(f, "{:?} ({:?})", v, t) }
+            Node::Float(v, t) => {write!(f, "{:?} ({:?})", v, t) }
+            Node::String(a, b) => {write!(f, "string '{:?}' of type {}", a, b) }
+            Node::Char(a) => {write!(f, "char '{:?}'", a) }
+            Node::Identifier(ident) =>  {write!(f, "{:?}", ident) }
+            Node::Bool(a) => {write!(f, "{}", if *a { "true" } else { "false" }) }
+            Node::Null => {write!(f, "null")}
+            Node::Default =>  {write!(f, "default / empty")}
+            Node::Terminator => {write!(f, ";")}
+            Node::Type(a) => {write!(f, "{:?}", a)}
+            Node::While(a, b) => {write!(f, "while ({:?}) {:?}", a, b)}
+            Node::For(a,b) => {write!(f, "for ({:?}) {:?}", a, b)}
+            Node::If(a, b) =>  {write!(f, "if ({:?}) {:?}", a, b)}
+            Node::Else(a) => {write!(f, "else {:?}", a)}
+            Node::Elif(a, b) => {write!(f, "else if ({:?}) {:?}", a, b)}
+            Node::ArgumentSeparator => {write!(f, ",")}
+            Node::Return(v) => {write!(f, "return {:?}",v)}
+            Node::Arguments(arg) => {write!(f, "arguments ({:?})",arg)}
+            Node::Cast(a,b) => {write!(f, "{a:?} as {b:?}",)}
+        }
+    }
 }
 
 impl<'a> Node<'a> {
@@ -317,7 +420,7 @@ impl<'a> Node<'a> {
             Node::If(..) | Node::While(..) | Node::For(..) | Node::Else(..) => true,
             Node::Elif(..) => true,
             Node::Terminator => true,
-            Node::Return => true,
+            Node::Return(..) => true,
             Node::ArgumentSeparator => true,
             _ => false,
         }
@@ -334,6 +437,7 @@ impl<'a> Node<'a> {
                 | Node::While(a, _)
                 | Node::For(a, _)
                 | Node::Else(a)
+                | Node::Return(a)
                 | Node::BinaryOp(_, a, _) => *a = node.boxed(),
                 _ => (),
             }
@@ -382,6 +486,7 @@ impl<'a> Node<'a> {
             | Node::While(a, _)
             | Node::For(a, _)
             | Node::Else(a)
+            | Node::Return(a)
             | Node::RightUnaryOp(_, a) => matches!(**a, Node::Default),
             _ => false,
         }
@@ -636,17 +741,16 @@ pub enum IdentifierType {
     Unknown,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct BigIdentifier<'a> {
     pub value: Vec<&'a str>,
-    pre_inserted: usize
+    pre_inserted: usize,
+
 }
 
-
-
 impl Debug for BigIdentifier<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_fmt(format_args!("{}", self.value.join("::")))
+    fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
+        f.write_fmt(format_args!("{}", self.value.join("::").bright_white().bold()))
     }
 }
 impl<'a> BigIdentifier<'a> {
@@ -667,10 +771,16 @@ impl<'a> BigIdentifier<'a> {
         self
     }
     pub fn from_str(str: &str) -> BigIdentifier {
-        BigIdentifier { value: vec![str], pre_inserted: 0 }
+        BigIdentifier {
+            value: vec![str],
+            pre_inserted: 0,
+        }
     }
     pub fn new() -> BigIdentifier<'a> {
-        BigIdentifier { value: Vec::new(), pre_inserted: 0 }
+        BigIdentifier {
+            value: Vec::new(),
+            pre_inserted: 0,
+        }
     }
     pub fn is_empty(&self) -> bool {
         self.value.is_empty()
@@ -695,19 +805,19 @@ impl<'a> BigIdentifier<'a> {
     pub fn pre_insert_without_last(&mut self, ident: &BigIdentifier<'a>) -> &Self {
         let mut offset: usize = 0;
         for str in &ident.value {
-            if offset + 1 == ident.value.len(){
+            if offset + 1 == ident.value.len() {
                 continue;
             }
             self.pre_inserted += 1;
             self.value.insert(offset, str);
             offset += 1;
-
         }
         self
     }
 
     pub fn pre_insert(&mut self, ident: &BigIdentifier<'a>) -> &Self {
         let mut offset: usize = 0;
+        self.pre_inserted = 0;
         for str in &ident.value {
             self.pre_inserted += 1;
             self.value.insert(offset, str);
@@ -716,14 +826,16 @@ impl<'a> BigIdentifier<'a> {
         self
     }
 
-    pub fn revert_insert(&mut self) -> &Self{
+    pub fn revert_insert(&mut self) -> &Self {
+        println!("current {:?}", self.value);
         while self.pre_inserted > 0 {
-            self.pre_inserted -= 1;
+            println!("removed {:?}", self.value.get(0));
             self.value.remove(0);
+            self.pre_inserted -= 1;
         }
+        println!("reverted {:?}", self.value);
         self
     }
-
 }
 
 pub trait BigIdentHelpers {
@@ -747,7 +859,6 @@ pub struct Classes<'a> {
     pub imports: Vec<BigIdentifier<'a>>,
     pub package: BigIdentifier<'a>,
 }
-
 
 impl DrawTree for Classes<'_> {
     fn draw_tree(&self) {
@@ -919,10 +1030,7 @@ impl<'a> Parser<'a> {
 
         'm: while let Some(token) = self.next_token() {
             match &token.value {
-                Primitive(t) => {
-                    out.push(t.clone());
-                }
-                BIdentifier(_) => {
+                BIdentifier(_) | Primitive(_) => {
                     let typ = self.parse_type();
                     if let Some(typ) = typ {
                         out.push(typ);
@@ -948,6 +1056,7 @@ impl<'a> Parser<'a> {
             }
             if let SyntaxSymbol(">") | SyntaxSymbol("]") = token.value {
                 if depth == 0 {
+                    self.index = index;
                     return false;
                 }
                 depth -= 1;
@@ -1035,8 +1144,13 @@ impl<'a> Parser<'a> {
                         &mut current.methods,
                         &mut current.fields,
                     );
-                    if package.is_empty(){
-                        current.public = true;
+                    if package.is_empty() && !current.public {
+                        Global::error(format_args!(
+                            "Classes in the unnamed package cannot be private \"{:?}\"\n{} make the public with the keyword: \"{}\"",
+                            current.name,
+                            "help:".bright_green(),
+                            self.config.keyword_of(Public)
+                        ))
                     }
                     classes.push(current);
                     current = ClassDescription::new();
@@ -1055,7 +1169,7 @@ impl<'a> Parser<'a> {
                 BIdentifier(name) => {
                     current.name = name.clone();
                 }
-                _ => Global::error(format_args!("p1 unexpected token: \"{}\"", token.text)),
+                _ => Global::error(format_args!("unexpected token {:?}", token)),
             }
         }
         Classes {
@@ -1075,7 +1189,7 @@ impl<'a> Parser<'a> {
                 BIdentifier(name) => {
                     vec.push(name.first().unwrap());
                 }
-                _ => Global::error(format_args!("p9 unexpected token: \"{}\"", token.text)),
+                _ => Global::error(format_args!("unexpected token {:?}", token)),
             }
         }
     }
@@ -1113,11 +1227,11 @@ impl<'a> Parser<'a> {
                     Static => {
                         current.statc = true;
                     }
-                    _ => Global::error(format_args!("p2 unexpected token \"{}\"", token.text)),
+                    _ => Global::error(format_args!("unexpected token {:?}", token))
                 },
                 Primitive(typ) => {
                     if type_found {
-                        Global::error(format_args!("p3 unexpected token \"{}\"", token.text))
+                        Global::error(format_args!("unexpected token {:?}", token))
                     }
                     type_found = true;
                     current.typ = typ.clone();
@@ -1154,7 +1268,7 @@ impl<'a> Parser<'a> {
                     type_found = false;
                     current = SemiDescription::new();
                 }
-                _ => (),
+                _ => Global::error(format_args!("unexpected token {:?}", token)),
             }
         }
     }
@@ -1168,7 +1282,7 @@ impl<'a> Parser<'a> {
             match &token.value {
                 Primitive(_) => {
                     if type_found {
-                        Global::error(format_args!("p4 unexpected token \"{}\"", token.text))
+                        Global::error(format_args!("unexpected token {:?}", token))
                     }
                     current.0 = self.parse_type().unwrap();
                     type_found = true;
@@ -1191,7 +1305,7 @@ impl<'a> Parser<'a> {
                     out.push(current);
                     current = (ValueType::Void, BigIdentifier::new());
                 }
-                _ => (Global::error(format_args!("p5 unexpected token \"{}\"", token.text))),
+                _ => Global::error(format_args!("unexpected token {:?}", token))
             }
         }
         out
@@ -1389,7 +1503,7 @@ impl<'a> Parser<'a> {
                     if let Some(a) = a.to_node() {
                         out.push(a)
                     } else {
-                        Global::error(format_args!("p6 unexpected token \"{:?}\"", token))
+                        Global::error(format_args!("unexpected token \"{:?}\"", token))
                     }
                 }
             }

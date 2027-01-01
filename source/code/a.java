@@ -1,1 +1,1 @@
-package a ; public class Main { static void a ( ) { } }
+package a ; public class Main { Main main ( ) { double a = 5d ; float b = 5f ; a + b }

@@ -158,6 +158,10 @@ impl<'a> Config<'a> {
         }
     }
 
+    pub fn keyword_of(&self, kwd: Keyword) -> &str{
+        self.keywords.iter().find(|(a, b)| if let Public = b { true} else {false}).unwrap_or((&"no keyword?", &Public)).0
+    }
+
     pub fn precedence_of(&self, op: &Operation) -> u8 {
         if let Some(i) = self.precedence.get(op) {
             return *i;
@@ -169,15 +173,31 @@ impl<'a> Config<'a> {
         0
     }
 }
-
+pub static mut WARN_COUNT: u32 = 0;
 pub struct Global;
 impl Global {
-    pub fn error(err: Arguments) -> ! {
+    pub fn warn(warn: Arguments) {
+        unsafe {
+            WARN_COUNT += 1;
+        }
         println!(
             "{}{}",
-            "error: ".red().on_black(),
-            format!("{}", err).bright_yellow().on_black()
+            "warning: ".bright_purple(),
+            format!("{}", warn).purple()
         );
+
+    }
+    pub fn error(err: Arguments) -> ! {
+        println!();
+        println!("{}", "-------------------------------------");
+        println!();
+        println!(
+            "{}{}",
+            "error: ".red(),
+            format!("{}", err).bright_yellow()
+        );
+        println!();
+        println!("{}", "-------------------------------------");
         std::process::exit(-1)
     }
 }

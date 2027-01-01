@@ -1,15 +1,17 @@
+use std::string::String;
 use crate::compiler_config::{Config, Global};
 use crate::lexer::LexerType::*;
 use crate::lexer::ValueType::*;
 use crate::parser::{BigIdentifier, Node};
 use num_traits::Num;
 use smallvec::SmallVec;
-use std::fmt::Debug;
+use std::fmt::{Debug, Formatter, Write};
+use colored::Colorize;
 use toml::Value;
 
 
 
-#[derive(Debug,  Clone, Default)]
+#[derive( Clone, Default, PartialEq)]
 pub enum ValueType<'a> {
     U8,
     U16,
@@ -33,6 +35,57 @@ pub enum ValueType<'a> {
     Array(Box<ValueType<'a>>),
 }
 
+
+pub trait ListValueTypeVec{
+    fn list_string(&self) -> std::string::String;
+}
+
+impl ListValueTypeVec for Vec<ValueType<'_>>{
+    fn list_string(&self) -> std::string::String {
+        let mut out : String = String::new();
+        let mut index: usize = 0;
+        for value in self{
+            out.push_str(&*format!("{:?}", value));
+            index += 1;
+            if index < self.len(){
+                out.push_str(", ");
+            }
+        }
+        out
+    }
+}
+impl Debug for ValueType<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let r = match self{
+            Pointer(a) => {format!("{:?}", a)}
+            PointerWithGenerics(a, b) => {
+                format!("{:?}<{}>", a, b.list_string())
+            }
+            Array(a) => {format!("{:?}[]", a)}
+            _ => format!("{}", match self{
+                U8 => {"u8"}
+                U16 => {"u16"}
+                U32 => {"u32"}
+                U64 => {"u64"}
+                U128 => {"u128"}
+                I8 => {"i8"}
+                I16 => {"i16"}
+                I32 => {"i32"}
+                I64 => {"i64"}
+                I128 => {"i128"}
+                F32 => {"f32"}
+                F64 => {"f64"}
+                ValueType::Bool => {"bool"}
+                ValueType::String => {"string"}
+                ValueType::Char => {"char"}
+                Void => {"void"}
+                _ => unreachable!()
+            })
+        };
+        f.write_fmt(format_args!("{}",r.bold().bright_white().italic()))
+    }
+}
+
 #[derive(Debug, Copy, Clone)]
 pub enum Keyword {
     If,
@@ -53,7 +106,29 @@ pub enum Keyword {
     Import,
 }
 
-impl ValueType<'_> {
+impl<'a> ValueType<'a> {
+    pub fn get_dominant(&self, compare: &ValueType<'a>) -> ValueType<'a> {
+        if self.bits() > compare.bits() {self.clone()} else {compare.clone()}
+    }
+    pub fn bits(&self) -> u8{
+        match self{
+            U8 => {8}
+            U16 => {16}
+            U32 => {32}
+            U64 => {64}
+            U128 => {128}
+            I8 => {8}
+            I16 => {16}
+            I32 => {32}
+            I64 => {64}
+            I128 => {128}
+            F32 => {32}
+            F64 => {64}
+            ValueType::Bool => {1}
+            _ => 0
+        }
+    }
+
     fn is_float(&self) -> bool {
         match self {
             F32 => true,
@@ -98,8 +173,8 @@ impl<'a> LexerType<'a> {
                 Keyword::If => Some(Node::If(DN.boxed(), DN.boxed())),
                 Keyword::Else => Some(Node::Else(DN.boxed())),
                 Keyword::While => Some(Node::While(DN.boxed(), DN.boxed())),
-                Keyword::For => Some(Node::While(DN.boxed(), DN.boxed())),
-                Keyword::Return => Some(Node::Return),
+                Keyword::For => Some(Node::For(DN.boxed(), DN.boxed())),
+                Keyword::Return => Some(Node::Return(DN.boxed())),
                 _ => None,
             },
             _ => None,
@@ -115,12 +190,18 @@ enum ReadMode {
     Syntax,        // for the syntax chars
 }
 
-#[derive(Debug,  Clone)]
+#[derive( Clone)]
 pub struct Lexicon<'a> {
     pub value: LexerType<'a>,
     pub text: &'a str,
     pub index_start: usize,
     pub index_end: usize,
+}
+
+impl Debug for Lexicon<'_>{
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&*format!("\"{}\" characters {} - {}, type: {:?}",self.text, self.index_start, self.index_end, self.value))
+    }
 }
 
 impl<'a> Lexicon<'a>{
